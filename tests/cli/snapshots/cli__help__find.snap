@@ -57,6 +57,7 @@ With --json the document has:
     causes             the tests that together cause it, in order
     files              files of which any test causes it
     strays             tests that ran too, because their names are the same
+    left_out           tests that end the run when others are missing
     with, without      runs with the causes, and with one left out
     alone, after_all   runs of the test alone, and after all earlier tests
     command            the words of a command that shows it, or null

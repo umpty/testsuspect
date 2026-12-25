@@ -22,6 +22,8 @@ pub struct Finding {
     pub files: Vec<String>,
     /// Tests that ran as well, because the runner cannot tell them apart by name.
     pub strays: Vec<String>,
+    /// Tests that could not be examined, because they end the run without the others.
+    pub left_out: Vec<String>,
     /// A command that shows it.
     pub command: Option<Vec<String>>,
     /// How often this command was tried, and how often it showed the outcome.

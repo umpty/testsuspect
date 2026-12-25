@@ -36,6 +36,9 @@ const SHUFFLING: [&str; 3] = [
 
 /// Vitest takes the order of files from a sequencer. Within a file it has its own.
 pub(super) struct Vitest {
+    /// The command up to the runner.
+    start: Vec<String>,
+    /// What follows it.
     words: Vec<String>,
     /// The seed of `sequence.shuffle`.
     seed: Option<String>,
@@ -43,15 +46,16 @@ pub(super) struct Vitest {
 }
 
 impl Vitest {
-    pub(super) fn new(words: &[String]) -> Self {
+    pub(super) fn new(words: &[String], last: usize) -> Self {
         Self {
-            words: without_flags(words, &["--watch", "-w"]),
+            start: words[..=last].to_vec(),
+            words: without_flags(&words[last + 1..], &["--watch", "-w"]),
             seed: None,
             version: None,
         }
     }
 
-    fn call(workspace: &Workspace, words: &[String], added: Vec<String>) -> Call {
+    fn call(&self, workspace: &Workspace, words: &[String], added: Vec<String>) -> Call {
         let reporter = workspace.directory.join("testsuspect_vitest.mjs");
         let mut all = vec![
             "--run".into(),
@@ -60,7 +64,7 @@ impl Vitest {
         ];
         all.extend(added);
         Call {
-            words: with(words, all),
+            words: [&self.start[..], &with(words, all)].concat(),
             environment: vec![("TESTSUSPECT_REPORT", workspace.files.report.clone().into())],
             inputs: Vec::new(),
         }
@@ -115,7 +119,7 @@ impl Runner for Vitest {
 
     fn whole(&self, workspace: &Workspace, seed: Option<u32>) -> Call {
         let Some(seed) = seed else {
-            return Self::call(
+            return self.call(
                 workspace,
                 &without_flags(&self.words, &["--run"]),
                 Vec::new(),
@@ -128,7 +132,7 @@ impl Runner for Vitest {
             "--sequence.shuffle.tests".into(),
             format!("--sequence.seed={seed}"),
         ];
-        Self::call(workspace, &words, added)
+        self.call(workspace, &words, added)
     }
 
     fn only(&self, workspace: &Workspace, suite: &Suite, tests: &[&Test]) -> Call {
@@ -140,7 +144,7 @@ impl Runner for Vitest {
         ];
         added.extend(self.random());
         added.extend(names(suite, tests, |name| self.pattern(name)));
-        let mut call = Self::call(workspace, &self.bare(), added);
+        let mut call = self.call(workspace, &self.bare(), added);
         call.environment
             .push(("TESTSUSPECT_TESTS", workspace.tests().into()));
         call.inputs.push((workspace.tests(), report::list(tests)));
@@ -154,16 +158,11 @@ impl Runner for Vitest {
         };
         let mut words = self.bare();
         // Words that name files narrow the run, and only the last file is wanted.
-        let first = words.iter().position(|word| word == "run").unwrap_or(0) + 1;
-        let mut place = 0;
-        words.retain(|word| {
-            place += 1;
-            place <= first || !Path::new(word).exists()
-        });
+        words.retain(|word| word == "run" || !Path::new(word).exists());
         words.push(file.file.into());
         words.extend(self.random());
         words.extend(names(suite, tests, |name| self.pattern(name)));
-        Some(words)
+        Some([&self.start[..], &words].concat())
     }
 
     fn learn(&mut self, log: &Log) {

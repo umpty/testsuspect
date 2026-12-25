@@ -21,6 +21,9 @@ pub(super) enum Naming {
 /// `PHPUnit` and Pest keep the order of the whole suite when a filter chooses from it.
 /// Another order of the same tests cannot be asked for.
 pub(super) struct Phpunit {
+    /// The command up to the runner.
+    start: Vec<String>,
+    /// What follows it.
     words: Vec<String>,
     naming: Naming,
     seed: Option<u32>,
@@ -30,26 +33,28 @@ const PEST_CLASS: &str = "P\\";
 const PEST_METHOD: &str = "__pest_evaluable_";
 
 impl Phpunit {
-    pub(super) fn new(words: &[String], naming: Naming) -> Self {
+    pub(super) fn new(words: &[String], last: usize, naming: Naming) -> Self {
+        let (start, words) = words.split_at(last + 1);
         let words = match naming {
             Naming::Methods => words.to_vec(),
             Naming::Descriptions => without_flags(words, &["--parallel", "-p"]),
         };
         Self {
+            start: start.to_vec(),
             words,
             naming,
             seed: None,
         }
     }
 
-    fn call(workspace: &Workspace, words: &[String], added: Vec<String>) -> Call {
+    fn call(&self, workspace: &Workspace, words: &[String], added: Vec<String>) -> Call {
         let mut all = vec![
             "--log-teamcity".into(),
             workspace.files.report.display().to_string(),
         ];
         all.extend(added);
         Call {
-            words: with(words, all),
+            words: [&self.start[..], &with(words, all)].concat(),
             ..Call::default()
         }
     }
@@ -156,7 +161,7 @@ impl Runner for Phpunit {
     }
 
     fn whole(&self, workspace: &Workspace, seed: Option<u32>) -> Call {
-        Self::call(workspace, &self.words, random(seed))
+        self.call(workspace, &self.words, random(seed))
     }
 
     fn only(&self, workspace: &Workspace, suite: &Suite, tests: &[&Test]) -> Call {
@@ -164,13 +169,13 @@ impl Runner for Phpunit {
         added.push("--do-not-cache-result".into());
         added.push("--no-coverage".into());
         added.extend(random(self.seed));
-        Self::call(workspace, &self.bare(), added)
+        self.call(workspace, &self.bare(), added)
     }
 
     fn plain(&self, suite: &Suite, tests: &[&Test]) -> Option<Vec<String>> {
         let mut added = vec!["--filter".into(), self.filter(suite, tests)];
         added.extend(random(self.seed));
-        Some(with(&self.bare(), added))
+        Some([&self.start[..], &with(&self.bare(), added)].concat())
     }
 
     fn learn(&mut self, log: &Log) {

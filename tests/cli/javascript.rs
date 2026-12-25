@@ -254,3 +254,21 @@ fn a_random_order_within_a_file_is_repeated() {
             .contains(&"--sequence.shuffle.tests".to_owned())
     );
 }
+
+#[test]
+fn a_script_that_starts_the_runner_gets_the_options_after_the_dashes() {
+    let Some(project) = project(&[("a.test.js", INSIDE)]) else {
+        return;
+    };
+    project.write(
+        "package.json",
+        "{\"name\": \"suite\", \"scripts\": {\"test\": \"jest\"}}",
+    );
+    let arguments = ["--runner", "jest", "npm", "test", "--", "--bail", "1"];
+    let found = project.find(&arguments);
+    assert_eq!(
+        found.lines(),
+        ["a.test.js > victim failed: caused, a.test.js > group (a|b) sets $x"]
+    );
+    assert_eq!(found.command()[..4], ["npm", "test", "--", "a.test.js"]);
+}

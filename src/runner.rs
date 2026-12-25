@@ -206,11 +206,15 @@ impl Kind {
     /// The runner for a command. `last` is the place of the word that starts it.
     pub fn runner(self, words: &[String], last: usize) -> Box<dyn Runner> {
         match self {
-            Self::Pytest => Box::new(pytest::Pytest::new(words)),
-            Self::Jest => Box::new(jest::Jest::new(words)),
-            Self::Vitest => Box::new(vitest::Vitest::new(words)),
-            Self::Phpunit => Box::new(phpunit::Phpunit::new(words, phpunit::Naming::Methods)),
-            Self::Pest => Box::new(phpunit::Phpunit::new(words, phpunit::Naming::Descriptions)),
+            Self::Pytest => Box::new(pytest::Pytest::new(words, last)),
+            Self::Jest => Box::new(jest::Jest::new(words, last)),
+            Self::Vitest => Box::new(vitest::Vitest::new(words, last)),
+            Self::Phpunit => Box::new(phpunit::Phpunit::new(words, last, phpunit::Naming::Methods)),
+            Self::Pest => Box::new(phpunit::Phpunit::new(
+                words,
+                last,
+                phpunit::Naming::Descriptions,
+            )),
             Self::Rspec => Box::new(rspec::Rspec::new(words, last)),
             Self::Go => Box::new(go::Go::new(words, last)),
             Self::Cargo => Box::new(cargo::Cargo::new(words, last)),

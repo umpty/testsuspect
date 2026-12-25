@@ -145,6 +145,12 @@ impl<'a, R: Runs> Hunt<'a, R> {
             .min_by_key(|tests| (tests.len(), *tests))
     }
 
+    /// The tests that were left out, because they end the run when some of the others
+    /// are missing.
+    pub fn left_out(&self) -> impl Iterator<Item = usize> {
+        self.blocked.iter().copied()
+    }
+
     fn unsure(&self) -> Verdict {
         Verdict::Unsure {
             smallest: self.smallest().map(<[usize]>::to_vec),
@@ -154,23 +160,27 @@ impl<'a, R: Runs> Hunt<'a, R> {
     }
 
     fn everything(&self) -> Vec<usize> {
-        self.field
-            .groups
-            .iter()
-            .cloned()
-            .flatten()
-            .filter(|test| !self.blocked.contains(test))
-            .collect()
+        self.field.groups.iter().cloned().flatten().collect()
     }
 
+    /// The runs of these tests, as far as they can run.
     fn count(&self, tests: &[usize]) -> Count {
-        self.counts.get(tests).copied().unwrap_or_default()
+        let count = if self.blocked.is_empty() {
+            self.counts.get(tests)
+        } else {
+            self.counts.get(&self.runnable(tests))
+        };
+        count.copied().unwrap_or_default()
+    }
+
+    fn runnable(&self, tests: &[usize]) -> Vec<usize> {
+        let tests = tests.iter().copied();
+        tests.filter(|test| !self.blocked.contains(test)).collect()
     }
 
     fn probe(&mut self, tests: &[usize]) -> Result<bool, Halt<R::Stop>> {
-        let mut tests: Vec<usize> = tests.to_vec();
         loop {
-            tests.retain(|test| !self.blocked.contains(test));
+            let tests = self.runnable(tests);
             if self.used >= self.limit {
                 return Err(Halt::Limit);
             }
@@ -313,7 +323,7 @@ impl<'a, R: Runs> Hunt<'a, R> {
         self.learn(&smallest);
         let items = items
             .into_iter()
-            .filter(|item| item.iter().any(|test| smallest.binary_search(test).is_ok()))
+            .filter(|item| has_part_of(&smallest, item))
             .collect();
         self.find_several(items).map(Some)
     }
@@ -337,10 +347,11 @@ impl<'a, R: Runs> Hunt<'a, R> {
             if tests.is_empty() {
                 continue;
             }
-            let covers = |item: usize| match tests.binary_search(&items[item][0]) {
-                Ok(_) if tests.len() >= all.len() => Covers::Reference,
-                Ok(_) => Covers::Cause,
-                Err(_) => Covers::Nothing,
+            let is_all = tests.len() >= all.len();
+            let covers = |item: usize| match has_part_of(tests, &items[item]) {
+                true if is_all => Covers::Reference,
+                true => Covers::Cause,
+                false => Covers::Nothing,
             };
             (0..count.shown).for_each(|_| belief.update(covers, true));
             (0..count.missed()).for_each(|_| belief.update(covers, false));
@@ -364,9 +375,12 @@ impl<'a, R: Runs> Hunt<'a, R> {
             if !belief.is_certain() && self.count(&reference).runs < enough {
                 let shown = self.probe(&reference)?;
                 belief.update(
-                    |item| match reference.binary_search(&items[item][0]) {
-                        Ok(_) => Covers::Reference,
-                        Err(_) => Covers::Nothing,
+                    |item| {
+                        if has_part_of(&reference, &items[item]) {
+                            Covers::Reference
+                        } else {
+                            Covers::Nothing
+                        }
                     },
                     shown,
                 );
@@ -566,6 +580,11 @@ impl<'a, R: Runs> Hunt<'a, R> {
 struct Located {
     tests: Vec<usize>,
     whole: Vec<usize>,
+}
+
+/// Whether any test of the item is among these tests, which are in order.
+fn has_part_of(tests: &[usize], item: &[usize]) -> bool {
+    item.iter().any(|test| tests.binary_search(test).is_ok())
 }
 
 fn joined(needed: &[Vec<usize>], rest: &[Vec<usize>]) -> Vec<usize> {

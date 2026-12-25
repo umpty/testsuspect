@@ -53,7 +53,7 @@ pub fn inspect(
                 break;
             }
             log = first(lab, runner, Some(seed))?;
-            inspection.seed = Some(seed);
+            inspection.seed = log.entries.iter().any(fails).then_some(seed);
         }
     }
     runner.learn(&log);
@@ -321,6 +321,7 @@ fn explain(
         }
     };
     let name = |test: &usize| tests[*test].label.clone();
+    let left_out = hunt.left_out().map(|test| name(&test)).collect();
     let mut finding = Finding {
         test: subject.test.label.clone(),
         outcome: target,
@@ -329,6 +330,7 @@ fn explain(
         causes: Vec::new(),
         files: Vec::new(),
         strays: Vec::new(),
+        left_out,
         command: None,
         tried: Count::default(),
         runs: 0,

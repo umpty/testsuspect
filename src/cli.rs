@@ -63,6 +63,7 @@ With --json the document has:
     causes             the tests that together cause it, in order
     files              files of which any test causes it
     strays             tests that ran too, because their names are the same
+    left_out           tests that end the run when others are missing
     with, without      runs with the causes, and with one left out
     alone, after_all   runs of the test alone, and after all earlier tests
     command            the words of a command that shows it, or null
@@ -301,7 +302,10 @@ fn detect(runner: Option<Kind>, command: &[String]) -> Result<(Kind, usize), Pro
         Some(runner) => {
             let last = found
                 .filter(|(kind, _)| *kind == runner)
-                .map_or(command.len() - 1, |(_, last)| last);
+                .map(|(_, last)| last)
+                // Another program starts the runner, and passes on what follows a --.
+                .or_else(|| command.iter().position(|word| word == "--"))
+                .unwrap_or(command.len() - 1);
             Ok((runner, last))
         }
     }

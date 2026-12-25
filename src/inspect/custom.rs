@@ -72,6 +72,7 @@ pub fn inspect(
         causes: Vec::new(),
         files: Vec::new(),
         strays: Vec::new(),
+        left_out: Vec::new(),
         command: None,
         tried: Count::default(),
         runs: 0,

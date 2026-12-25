@@ -285,10 +285,12 @@ fn a_test_that_crashes_without_the_others_does_not_stop_the_search() {
     ]) else {
         return;
     };
+    let found = project.find(&["pytest"]);
     assert_eq!(
-        project.find(&["pytest"]).lines(),
+        found.lines(),
         ["test_z.py::test_victim failed: caused, test_c.py::test_c"]
     );
+    assert_eq!(found.finding()["left_out"][0], "test_b.py::test_b");
 }
 
 #[test]

@@ -9,6 +9,9 @@ const PLUGIN: &str = include_str!("assets/testsuspect_pytest.py");
 
 /// pytest runs its tests in the order that a plugin gives them.
 pub(super) struct Pytest {
+    /// The command up to the runner.
+    start: Vec<String>,
+    /// What follows it.
     words: Vec<String>,
     paths: Vec<String>,
     /// The seed of pytest-randomly.
@@ -17,23 +20,26 @@ pub(super) struct Pytest {
 }
 
 impl Pytest {
-    pub(super) fn new(words: &[String]) -> Self {
+    pub(super) fn new(words: &[String], last: usize) -> Self {
         Self {
-            words: words.to_vec(),
+            start: words[..=last].to_vec(),
+            words: words[last + 1..].to_vec(),
             paths: Vec::new(),
             seed: None,
             is_parallel: false,
         }
     }
 
-    fn call(&self, workspace: &Workspace) -> Call {
+    fn call(&self, workspace: &Workspace, added: &[String]) -> Call {
+        let plugin = ["-p".into(), "testsuspect_pytest".into()];
+        let added = plugin.into_iter().chain(added.iter().cloned());
         let mut search = workspace.directory.clone().into_os_string();
         if let Some(path) = std::env::var_os("PYTHONPATH").filter(|path| !path.is_empty()) {
             search.push(":");
             search.push(path);
         }
         Call {
-            words: with(&self.words, ["-p".into(), "testsuspect_pytest".into()]),
+            words: [&self.start[..], &with(&self.words, added)].concat(),
             environment: vec![
                 ("PYTHONPATH", search),
                 ("TESTSUSPECT_REPORT", workspace.files.report.clone().into()),
@@ -53,7 +59,7 @@ impl Runner for Pytest {
     }
 
     fn whole(&self, workspace: &Workspace, seed: Option<u32>) -> Call {
-        let mut call = self.call(workspace);
+        let mut call = self.call(workspace, &[]);
         if let Some(seed) = seed {
             let seed = seed.to_string().into();
             call.environment.push(("TESTSUSPECT_SHUFFLE", seed));
@@ -62,12 +68,9 @@ impl Runner for Pytest {
     }
 
     fn only(&self, workspace: &Workspace, _suite: &Suite, tests: &[&Test]) -> Call {
-        let mut call = self.call(workspace);
         let cache = workspace.directory.join("cache");
-        call.words = with(
-            &call.words,
-            ["-o".into(), format!("cache_dir={}", cache.display())],
-        );
+        let cache = format!("cache_dir={}", cache.display());
+        let mut call = self.call(workspace, &["-o".into(), cache]);
         call.environment
             .push(("TESTSUSPECT_TESTS", workspace.tests().into()));
         if let Some(seed) = &self.seed {
@@ -88,7 +91,7 @@ impl Runner for Pytest {
             words.push("--randomly-dont-reorganize".into());
         }
         words.extend(tests.iter().map(|test| test.label.clone()));
-        Some(words)
+        Some([&self.start[..], &words].concat())
     }
 
     fn learn(&mut self, log: &Log) {

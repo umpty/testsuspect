@@ -61,7 +61,15 @@ A hang and a crash of the runner are explained like a failure.
 
 A failure that shows in some runs only leads a plain bisection to a wrong test. Here every step weighs all runs so far, and a test is named when fresh runs with it and without it differ by more than chance explains. On 5000 invented suites of 1000 tests of each kind, next to the bisection of detect-test-pollution:
 
-BENCH
+| Suite | Right | Wrong test named | No answer | Runs | Plain: right | Plain: wrong test | Plain: runs |
+|---|---|---|---|---|---|---|---|
+| One polluter, always | 100 % | 0 % | 0 % | 19 | 100 % | 0 % | 13 |
+| One, shows in 60 % of the runs | 97.6 % | 0.2 % | 2.2 % | 76 | 4.2 % | 0 % | 9 |
+| Two that only work together | 100 % | 0 % | 0 % | 43 | 0 % | 0 % | 13 |
+| Two together, 60 % | 84.3 % | 0.04 % | 15.6 % | 147 | 0 % | 0 % | 9 |
+| Any test of one file | 100 % | 0 % | 0 % | 21 | 0 % | 100 % | 13 |
+| A cleaner in between | 100 % | 0 % | 0 % | 19 | 100 % | 0 % | 13 |
+| Random, fails in RANDOM
 
 "No answer" also counts a random test that failed three times in a row alone, which is reported as failing by itself. When the failure is certain, fewer tests are executed than in a bisection, because the whole suite is not run a second time.
 

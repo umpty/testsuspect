@@ -1,4 +1,5 @@
-use std::io::{BufRead, BufReader};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -128,4 +129,43 @@ fn a_closed_pipe_is_the_end_of_output() {
     command.current_dir(project.path("")).args(["-c", &script]);
     let output = command.output().unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}
+
+#[test]
+fn a_terminal_shows_what_is_running_and_is_clean_afterwards() {
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    let terminal = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let name = ptsname(&terminal, Vec::new())
+        .unwrap()
+        .into_string()
+        .unwrap();
+    let screen = File::options().read(true).write(true).open(&name).unwrap();
+    let project = Project::new(&[("runner", "sleep 0.8; exit 1"), ("list", "a\nb\n")]);
+    let mut command = project.command(&[
+        "find", "--tests", "list", "--test", "b", "sh", "runner", "{}",
+    ]);
+    command.env("TERM", "xterm").env_remove("NO_COLOR");
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(screen)
+        .spawn()
+        .unwrap();
+    drop(command);
+    let reader = std::thread::spawn(move || {
+        let mut shown = Vec::new();
+        let mut bytes = [0; 4096];
+        let mut terminal = File::from(terminal);
+        // On Linux the end of a terminal is an error.
+        while let Ok(count @ 1..) = terminal.read(&mut bytes) {
+            shown.extend_from_slice(&bytes[..count]);
+        }
+        String::from_utf8(shown).unwrap()
+    });
+    assert_eq!(child.wait().unwrap().code(), Some(3));
+    let shown = reader.join().unwrap();
+    assert!(shown.contains("\r\u{1b}[Krun 1: b alone, 0 s"), "{shown:?}");
+    let message = shown.find("testsuspect: the other tests fail").unwrap();
+    assert!(shown[..message].ends_with("\r\u{1b}[K"), "{shown:?}");
 }

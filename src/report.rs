@@ -59,13 +59,20 @@ pub fn text(out: &mut impl Write, finding: &Finding, is_parallel: bool) -> io::R
     for (name, value) in told.rows {
         writeln!(out, "  {name:9}  {value}")?;
     }
-    if !finding.strays.is_empty() {
-        let strays: Vec<String> = finding.strays.iter().map(|test| printable(test)).collect();
-        writeln!(
-            out,
-            "\nThese ran as well, because the runner cannot tell them apart by name: {}",
-            strays.join(", ")
-        )?;
+    for (what, tests) in [
+        (
+            "These ran as well, because the runner cannot tell them apart by name",
+            &finding.strays,
+        ),
+        (
+            "These were left out, because they end the run when others are missing",
+            &finding.left_out,
+        ),
+    ] {
+        if !tests.is_empty() {
+            let tests: Vec<String> = tests.iter().map(|test| printable(test)).collect();
+            writeln!(out, "\n{what}: {}", tests.join(", "))?;
+        }
     }
     if let Some(hint) = told.hint {
         writeln!(out, "\n{hint}")?;
@@ -240,6 +247,7 @@ fn finding(finding: &Finding) -> Value {
         "causes": finding.causes,
         "files": finding.files,
         "strays": finding.strays,
+        "left_out": finding.left_out,
         "with": with.as_ref().map(count),
         "without": without.as_ref().map(count),
         "alone": alone.as_ref().map(count),

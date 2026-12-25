@@ -33,7 +33,7 @@ fn any_command_with_a_place_for_the_tests_will_do() {
     assert_eq!(
         run.stdout,
         "t/victim fails after t/b\n\n  with       failed in 3 of 3 runs\n  \
-         without    failed in 0 of 4 runs\n  show it    sh runner t/b t/victim\n"
+         without    failed in 0 of 5 runs\n  show it    sh runner t/b t/victim\n"
     );
     assert_eq!(run.code, Some(1));
     assert!(

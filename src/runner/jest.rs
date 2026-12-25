@@ -14,6 +14,9 @@ const CHOOSING: [&str; 4] = ["-t", "--testNamePattern", "--seed", "--testSequenc
 
 /// Jest takes the order of files from a sequencer. Within a file it has its own.
 pub(super) struct Jest {
+    /// The command up to the runner.
+    start: Vec<String>,
+    /// What follows it.
     words: Vec<String>,
     paths: Vec<String>,
     /// The seed of `--randomize`.
@@ -21,15 +24,19 @@ pub(super) struct Jest {
 }
 
 impl Jest {
-    pub(super) fn new(words: &[String]) -> Self {
+    pub(super) fn new(words: &[String], last: usize) -> Self {
         Self {
-            words: join_bail(&without_flags(words, &["--watch", "--watchAll"])),
+            start: words[..=last].to_vec(),
+            words: join_bail(&without_flags(
+                &words[last + 1..],
+                &["--watch", "--watchAll"],
+            )),
             paths: Vec::new(),
             seed: None,
         }
     }
 
-    fn call(workspace: &Workspace, words: &[String], added: Vec<String>) -> Call {
+    fn call(&self, workspace: &Workspace, words: &[String], added: Vec<String>) -> Call {
         let reporter = workspace.directory.join("testsuspect_jest_reporter.cjs");
         let mut all = vec![
             "--reporters=default".into(),
@@ -37,7 +44,7 @@ impl Jest {
         ];
         all.extend(added);
         Call {
-            words: with(words, all),
+            words: [&self.start[..], &with(words, all)].concat(),
             environment: vec![("TESTSUSPECT_REPORT", workspace.files.report.clone().into())],
             inputs: Vec::new(),
         }
@@ -71,7 +78,7 @@ impl Runner for Jest {
 
     fn whole(&self, workspace: &Workspace, seed: Option<u32>) -> Call {
         let Some(seed) = seed else {
-            return Self::call(workspace, &self.words, Vec::new());
+            return self.call(workspace, &self.words, Vec::new());
         };
         let sequencer = workspace.directory.join("testsuspect_jest_sequencer.cjs");
         let words = without_values(&self.words, &["--seed"]);
@@ -81,7 +88,7 @@ impl Runner for Jest {
             "--runInBand".into(),
             format!("--testSequencer={}", sequencer.display()),
         ];
-        let mut call = Self::call(workspace, &words, added);
+        let mut call = self.call(workspace, &words, added);
         let seed = seed.to_string().into();
         call.environment.push(("TESTSUSPECT_SHUFFLE", seed));
         call
@@ -96,7 +103,7 @@ impl Runner for Jest {
             format!("--testSequencer={}", sequencer.display()),
         ];
         added.extend(names(suite, tests, escape));
-        let mut call = Self::call(workspace, &self.bare(), added);
+        let mut call = self.call(workspace, &self.bare(), added);
         call.environment
             .push(("TESTSUSPECT_TESTS", workspace.tests().into()));
         call.inputs.push((workspace.tests(), report::list(tests)));
@@ -111,7 +118,7 @@ impl Runner for Jest {
         let mut words = without_words(&self.bare(), &self.paths);
         words.push(file.file.into());
         words.extend(names(suite, tests, escape));
-        Some(words)
+        Some([&self.start[..], &words].concat())
     }
 
     fn learn(&mut self, log: &Log) {

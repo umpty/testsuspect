@@ -234,3 +234,18 @@ fn an_effect_of_the_run_before_is_not_taken_for_a_second_cause() {
     let causes = causes(&verdict.unwrap()).map(<[usize]>::to_vec);
     assert!(causes.is_none_or(|causes| causes == [2]), "a wrong cause");
 }
+
+#[test]
+fn tests_that_end_the_run_do_not_use_up_the_limit() {
+    // Every third test ends the run unless the first is there, and nothing comes back.
+    let mut runs = 0;
+    let verdict = hunt(30, 200, |before| {
+        runs += 1;
+        let ends = before
+            .iter()
+            .find(|test| **test % 3 == 0 && !before.contains(&0));
+        ends.map_or(Seen::Missed, |test| Seen::Blocked(*test))
+    });
+    assert!(matches!(verdict, Ok(Verdict::Unseen { .. })), "{verdict:?}");
+    assert!(runs < 30, "{runs} runs");
+}
