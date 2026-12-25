@@ -15,6 +15,10 @@ use crate::suite::{Entry, Log, Outcome, Suite, Test, by_file, groups};
 const TRIES: u32 = 6;
 const CERTAIN_TRIES: u32 = 2;
 
+/// How often a run is done in all when the runner does not keep the order, as with the
+/// parallel tests of Go.
+const ORDER_TRIES: u32 = 3;
+
 const PROBLEM_LINES: usize = 20;
 /// How many tests are named when the search is stopped.
 const NAMED: usize = 5;
@@ -556,28 +560,35 @@ impl Runs for Bench<'_, '_> {
             1 => format!("{} after 1 test", self.subject),
             count => format!("{} after {count} tests", self.subject),
         };
-        let log = run(self.lab, self.runner, &call, &what, |log| {
-            came(log.find(self.subject).and_then(|entry| entry.outcome)).to_owned()
-        })?;
         let chosen: HashSet<(&str, &str)> = tests
             .iter()
             .map(|test| (test.file.as_str(), test.name.as_str()))
             .collect();
-        let place = log
-            .entries
-            .iter()
-            .position(|entry| entry.test == *self.subject);
-        let Some(place) = place else {
-            return self.blocked(before, &log);
-        };
         let is_chosen = |entry: &&Entry| chosen.contains(&(&*entry.test.file, &*entry.test.name));
-        if let Some(late) = log.entries[place + 1..].iter().find(is_chosen) {
-            let message = format!(
-                "the runner did not keep the order: {} ran after {}",
-                late.test, self.subject
-            );
-            return Err(broken(self.lab, self.runner, message));
-        }
+        let mut tries = 0;
+        let (log, place) = loop {
+            let log = run(self.lab, self.runner, &call, &what, |log| {
+                came(log.find(self.subject).and_then(|entry| entry.outcome)).to_owned()
+            })?;
+            let place = log
+                .entries
+                .iter()
+                .position(|entry| entry.test == *self.subject);
+            let Some(place) = place else {
+                return self.blocked(before, &log);
+            };
+            let Some(late) = log.entries[place + 1..].iter().find(is_chosen) else {
+                break (log, place);
+            };
+            tries += 1;
+            if tries == ORDER_TRIES {
+                let message = format!(
+                    "the runner did not keep the order: {} ran after {}",
+                    late.test, self.subject
+                );
+                return Err(broken(self.lab, self.runner, message));
+            }
+        };
         let strays = log.entries[..place]
             .iter()
             .filter(|entry| !is_chosen(entry))

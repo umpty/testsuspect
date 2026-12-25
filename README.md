@@ -109,6 +109,7 @@ testsuspect find --tests list --test shop.CartTest --junit build/test-results/te
 - To explain a failure of a CI run, use its command with the seed that it printed. Seeds of pytest-randomly, Jest, Vitest, PHPUnit, RSpec and Go are followed.
 - Tests run many times and one after the other. A failure that needs two tests at the same time is not found, and the answer says that it did not come back.
 - Your files are left alone, but what your tests do they do in every run. Use `--reset` when they leave something in a database or on disk. Processes that it starts in the background are ended before the run, so start a server before testsuspect.
+- Go does not promise an order for tests with `t.Parallel()`. A run in another order than asked for is done again, and after three of them the search ends with an error.
 - Jest and Vitest choose tests by name only. A test that has the same name in the file of the failing test runs with the other one, and when that decides, both are named.
 - A run counts as hung after `--timeout` seconds without output, or without a test that starts or ends, also when it goes on printing.
 - After each run, on Ctrl-C and on a hang, everything the command started is ended. A process that moved to a session of its own, such as a Gradle daemon, stays. After `kill -9` of testsuspect itself nothing is ended, and a directory `testsuspect-*` stays in the temporary directory.
