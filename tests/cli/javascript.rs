@@ -59,6 +59,7 @@ fn jest_shows_a_polluter_in_the_same_file() {
         found.command(),
         [
             "node_modules/.bin/jest",
+            "--runTestsByPath",
             "b.test.js",
             "-t",
             r"^(group \(a\|b\) sets \$x|victim)$"
@@ -270,7 +271,10 @@ fn a_script_that_starts_the_runner_gets_the_options_after_the_dashes() {
         found.lines(),
         ["a.test.js > victim failed: caused, a.test.js > group (a|b) sets $x"]
     );
-    assert_eq!(found.command()[..4], ["npm", "test", "--", "a.test.js"]);
+    assert_eq!(
+        found.command()[..4],
+        ["npm", "test", "--", "--runTestsByPath"]
+    );
 }
 
 #[test]
@@ -298,4 +302,130 @@ fn names_that_mean_something_to_a_shell_or_a_terminal_are_harmless() {
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(!project.path("pwned").exists());
+}
+
+const THEME: &str = "test('sets the theme', () => { globalThis.dirty = 1 })\n";
+const LIGHT: &str = "test('starts light', () => { expect(globalThis.dirty).toBeUndefined() })\n";
+
+#[test]
+fn a_test_of_the_same_name_in_another_file_is_not_blamed() {
+    for (program, wrap) in [("jest", jest as fn(&str) -> String), ("vitest", vitest)] {
+        let extension = if program == "jest" { "js" } else { "mjs" };
+        let both = wrap(&format!("{THEME}{LIGHT}{}", many(2)));
+        let (one, two) = (
+            format!("Settings.test.{extension}"),
+            format!("Zoom.test.{extension}"),
+        );
+        let Some(project) = project(&[(&one, &both), (&two, &both)]) else {
+            return;
+        };
+        let mut command = vec![format!("node_modules/.bin/{program}")];
+        command.extend((program == "vitest").then(|| "run".to_owned()));
+        let command: Vec<&str> = command.iter().map(String::as_str).collect();
+        let found = project.find(&command);
+        let mut lines = found.lines();
+        lines.sort();
+        let line =
+            |file: &str| format!("{file} > starts light failed: caused, {file} > sets the theme");
+        assert_eq!(lines, [line(&one), line(&two)]);
+    }
+}
+
+#[test]
+fn a_cause_that_always_runs_with_its_namesake_is_named_with_it() {
+    let writes = "test('writes', () => { fs.writeFileSync('left', '') })\n";
+    let Some(project) = project(&[
+        ("a.test.js", &jest(&(writes.to_owned() + &many(2)))),
+        (
+            "z.test.js",
+            &jest(&("test('writes', () => {})\n".to_owned() + &many(2) + READS)),
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&[
+        "--reset",
+        "rm -f left",
+        "--shuffle",
+        "20",
+        "node_modules/.bin/jest",
+        "--runInBand",
+    ]);
+    assert_eq!(
+        found.lines(),
+        ["z.test.js > reads failed: caused, a.test.js > writes, z.test.js > writes"]
+    );
+    assert_eq!(found.finding()["tied"][0], "z.test.js > writes");
+}
+
+#[test]
+fn both_tests_of_one_name_are_seen() {
+    let twice = "test('same', () => {})\ntest('same', () => { expect(1).toBe(2) })\n";
+    let Some(project) = project(&[("a.test.js", twice)]) else {
+        return;
+    };
+    let found = project.find(&["node_modules/.bin/jest"]);
+    assert_eq!(found.lines(), ["a.test.js > same failed: always"]);
+}
+
+#[test]
+fn a_leak_that_only_the_runner_reports_is_an_error() {
+    let leaks = "test('a', () => { setTimeout(() => { throw new Error('late') }, 20) })\n\
+                 test('b', () => new Promise((done) => setTimeout(done, 100)))\n";
+    let Some(project) = project(&[("a.test.mjs", &vitest(leaks))]) else {
+        return;
+    };
+    let run = project.run(&["find", "node_modules/.bin/vitest", "run"]);
+    assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""), "{run:?}");
+    assert!(
+        run.stderr.contains("but none of its 2 tests did"),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn the_command_runs_a_file_whose_name_is_a_pattern() {
+    let Some(project) = project(&[("pages/[id].test.js", INSIDE), ("i.test.js", &many(1))]) else {
+        return;
+    };
+    let found = project.find(&["node_modules/.bin/jest"]);
+    let command = found.command();
+    assert_eq!(command[1..3], ["--runTestsByPath", "pages/[id].test.js"]);
+    let output = std::process::Command::new(project.path(&command[0]))
+        .current_dir(project.path(""))
+        .args(&command[1..])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("1 failed"), "{text}");
+}
+
+#[test]
+fn the_command_keeps_the_values_of_options() {
+    let Some(project) = project(&[("a.test.mjs", &vitest(INSIDE)), ("deep/x", "")]) else {
+        return;
+    };
+    let mut command = project.command(&[
+        "find",
+        "--json",
+        "../node_modules/.bin/vitest",
+        "run",
+        "--root",
+        "..",
+    ]);
+    let output = command.current_dir(project.path("deep")).output().unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let command = document["findings"][0]["command"].as_array().unwrap();
+    let words: Vec<&str> = command.iter().map(|word| word.as_str().unwrap()).collect();
+    assert_eq!(
+        words[..4],
+        ["../node_modules/.bin/vitest", "run", "--root", ".."]
+    );
+    let output = std::process::Command::new(project.path("node_modules/.bin/vitest"))
+        .current_dir(project.path("deep"))
+        .args(&words[1..])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("1 failed"), "{words:?}: {text}");
 }

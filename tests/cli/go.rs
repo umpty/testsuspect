@@ -182,3 +182,42 @@ fn an_interrupted_search_tells_what_it_knows() {
         "{errors}"
     );
 }
+
+#[test]
+fn go_that_fails_without_a_failed_test_is_an_error() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.mod", "module example.com/a\n\ngo 1.21\n"),
+        (
+            "a_test.go",
+            "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) {}\n\
+             func TestMain(m *testing.M) {\n\tm.Run()\n\tos.Exit(1)\n}\n",
+        ),
+    ]);
+    let run = project.run(&["find", "go", "test", "."]);
+    assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""));
+    assert!(run.stderr.contains("but none of its 1 test did"), "{run:?}");
+}
+
+#[test]
+fn go_that_hangs_and_prints_is_stopped() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.mod", "module example.com/a\n\ngo 1.21\n"),
+        (
+            "a_test.go",
+            "package a\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n\t\"time\"\n)\n\nvar dirty bool\n\n\
+             func TestA(t *testing.T) { dirty = true }\nfunc TestZ(t *testing.T) {\n\tfor dirty {\n\t\t\
+             fmt.Println(\"waiting\")\n\t\ttime.Sleep(100 * time.Millisecond)\n\t}\n}\n",
+        ),
+    ]);
+    let found = project.find(&["--timeout", "5", "go", "test", "."]);
+    assert_eq!(
+        found.lines(),
+        ["example.com/a TestZ hung: caused, example.com/a TestA"]
+    );
+}

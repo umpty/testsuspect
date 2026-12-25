@@ -67,6 +67,11 @@ impl Project {
         self.environment.push((name.into(), value.into()));
     }
 
+    pub(crate) fn variable(&self, name: &str) -> String {
+        let mut all = self.environment.iter();
+        all.find(|(other, _)| other == name).unwrap().1.clone()
+    }
+
     pub(crate) fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(BINARY);
         command

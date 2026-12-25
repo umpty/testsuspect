@@ -23,9 +23,9 @@ const MODULE: char = ':';
 
 impl Maven {
     pub(super) fn new(words: &[String]) -> Self {
-        let mut words = words.to_vec();
-        words.retain(|word| !word.starts_with("-Dtest="));
-        Self { words }
+        Self {
+            words: words.to_vec(),
+        }
     }
 
     fn chosen(&self, suite: &Suite, tests: &[&Test]) -> Vec<String> {
@@ -44,6 +44,7 @@ impl Maven {
             .collect();
         let module = tests.first().map_or("", |test| split(&test.file).0);
         let mut words = self.words.clone();
+        words.retain(|word| !word.starts_with("-Dtest="));
         if !module.is_empty() {
             words = without_values(&words, &["-pl", "--projects"]);
             words.extend(["-pl".into(), module.to_owned(), "-am".into()]);

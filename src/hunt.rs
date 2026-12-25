@@ -435,7 +435,7 @@ impl<'a, R: Runs> Hunt<'a, R> {
                 .copied()
                 .collect();
             let tied = self.tied_to(&tests);
-            if !tied.is_empty() {
+            if !tied.is_empty() && self.count(&tied).runs < TIED {
                 let runs = self.runnable(&tests);
                 let covered = (0..items.len()).filter(|item| has_part_of(&runs, &items[*item]));
                 let mass: f64 = covered.map(|item| belief.at(item)).sum();

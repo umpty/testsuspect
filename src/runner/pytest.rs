@@ -120,7 +120,9 @@ impl Runner for Pytest {
 
     fn reporting(&self, workspace: &Workspace, words: &[String]) -> Call {
         let added = PLUGIN_WORDS.map(str::to_owned);
-        Self::reported(workspace, inserted(words, self.start.len(), added))
+        let mut call = Self::reported(workspace, inserted(words, self.start.len(), added));
+        call.environment.push(("TESTSUSPECT_PART", "1".into()));
+        call
     }
 
     fn learn(&mut self, log: &Log) {

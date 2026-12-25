@@ -258,9 +258,8 @@ impl<F: FnMut(&[usize]) -> bool> Runs for Namesakes<F> {
     type Stop = u32;
 
     fn run(&mut self, before: &[usize]) -> Result<Seen, u32> {
-        assert_eq!(self.with_tied(before), before);
         self.1 += 1;
-        if self.1 > 200 {
+        if self.1 > 200 || self.with_tied(before) != before {
             return Err(self.1);
         }
         Ok(seen((self.0)(before)))
@@ -297,4 +296,15 @@ fn a_cause_that_never_runs_without_its_namesake_is_named_with_it() {
         panic!("not found");
     };
     assert_eq!((cause.tests, cause.tied), (vec![14, 94], vec![94]));
+}
+
+#[test]
+fn a_whole_file_that_runs_with_its_namesakes_is_still_found() {
+    // The file of the subject has the same names as the only other file.
+    let rule = |before: &[usize]| before.contains(&81);
+    let mut runs = Namesakes(rule, 0);
+    let mut field = World::new(100, Rule::Chance, 1.0, 0.0, 1).field();
+    field.groups = vec![80..90, 90..100];
+    let verdict = Hunt::new(&mut runs, field, 200).verdict().unwrap();
+    assert_eq!(causes(&verdict), Some(&[81, 91][..]), "{verdict:?}");
 }

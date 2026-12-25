@@ -100,19 +100,7 @@ pub fn inspect(
         _ => Vec::new(),
     };
     if matches!(verdict, Verdict::Caused(_)) && after.is_failure() && !reads_results {
-        for _ in 0..CONTROLS {
-            if bench.outcome(&shown, false)?.is_failure() {
-                return Err(Stop::plain(format!(
-                    "{} fail without {subject} too, so the exit code cannot tell what {subject} \
-                     does. Let the runner write its results as JUnit XML to {{junit}}",
-                    shown
-                        .iter()
-                        .map(|test| before[*test])
-                        .collect::<Vec<_>>()
-                        .join(" and "),
-                )));
-            }
-        }
+        bench.check_that_only_the_subject_fails(&shown)?;
     }
     if matches!(verdict, Verdict::Caused(_)) {
         finding.causes = shown.iter().map(|test| before[*test].to_owned()).collect();
@@ -160,6 +148,22 @@ impl Runs for Bench<'_, '_> {
 }
 
 impl Bench<'_, '_> {
+    /// Runs the causes without the subject. The exit code is about all of them.
+    fn check_that_only_the_subject_fails(&mut self, causes: &[usize]) -> Result<(), Stop> {
+        let subject = self.subject;
+        for _ in 0..CONTROLS {
+            if self.outcome(causes, false)?.is_failure() {
+                let causes: Vec<&str> = causes.iter().map(|test| self.before[*test]).collect();
+                return Err(Stop::plain(format!(
+                    "{} fail without {subject} too, so the exit code cannot tell what {subject} \
+                     does. Let the runner write its results as JUnit XML to {{junit}}",
+                    causes.join(" and "),
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Runs chosen tests, with the subject last or without it.
     fn outcome(&mut self, before: &[usize], with_subject: bool) -> Result<Outcome, Stop> {
         let mut tests: Vec<&str> = before.iter().map(|test| self.before[*test]).collect();
