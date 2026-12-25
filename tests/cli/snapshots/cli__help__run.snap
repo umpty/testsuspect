@@ -1,0 +1,28 @@
+---
+source: tests/cli/help.rs
+expression: "String::from_utf8(output.stdout).unwrap()"
+---
+Run chosen tests in the given order, one after the other
+
+Usage: testsuspect run [OPTIONS] --test <TEST> <COMMAND>...
+
+Arguments:
+  <COMMAND>...  The command that runs the suite, with its own options
+
+Options:
+  -t, --test <TEST>    A test to run, by its full name. Repeat it for more, in
+                       order
+  -r, --runner <NAME>  The runner that the command starts, when the command does
+                       not tell [possible values: pytest, jest, vitest, phpunit,
+                       pest, rspec, go, cargo, nextest]
+  -h, --help           Print help
+
+For Jest, Vitest and pytest, which cannot be told an order of files or tests by
+their own options. The names are those that find prints.
+
+Exit codes:
+  0  the runner succeeded
+  1  the runner failed
+
+Example:
+  testsuspect run --test 'a.test.js > saves' --test 'b.test.js > loads' npx jest

@@ -1,0 +1,14 @@
+{
+    "name": "umpty/runners",
+    "description": "The runners that the tests use",
+    "license": "MIT",
+    "type": "project",
+    "require-dev": {
+        "pestphp/pest": "5.5.0"
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
+}

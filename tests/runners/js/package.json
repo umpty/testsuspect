@@ -1,0 +1,9 @@
+{
+  "name": "runners",
+  "private": true,
+  "devDependencies": {
+    "jest": "30.5.2",
+    "mocha": "12.0.3",
+    "vitest": "5.1.2"
+  }
+}

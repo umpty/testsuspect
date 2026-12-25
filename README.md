@@ -8,25 +8,21 @@ Not released yet.
 
 ## Install and update
 
-Linux and macOS:
-
 ```sh
 curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- testsuspect
-```
-
-Windows:
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/umpty/install/main/install.ps1))) -Name testsuspect
 ```
 
 Run the same command again to update. With Homebrew: `brew install umpty/tap/testsuspect` and `brew upgrade`.
 
 ## Usage
 
+Put it in front of the command that runs your tests:
+
 ```sh
-testsuspect
+testsuspect find pytest
 ```
+
+`testsuspect help find` describes every option.
 
 ## Development
 
