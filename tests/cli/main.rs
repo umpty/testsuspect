@@ -1,9 +1,12 @@
-use std::process::Command;
-
-#[test]
-fn prints_greeting() {
-    let binary = env!("CARGO_BIN_EXE_testsuspect");
-    let output = Command::new(binary).output().unwrap();
-    assert!(output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "hello, world\n");
-}
+mod cargo;
+mod common;
+mod custom;
+mod go;
+mod help;
+mod interrupt;
+mod javascript;
+mod maven;
+mod nextest;
+mod php;
+mod pytest;
+mod ruby;

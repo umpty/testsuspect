@@ -8,6 +8,29 @@ license = "MIT"
 repository = "https://github.com/umpty/testsuspect"
 
 [dependencies]
+clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "wrap_help"] }
+clap_complete = "4.6.12"
+clap_mangen = "0.3.4"
+roxmltree = "0.21.1"
+rustix = { version = "1.1.6", features = ["process"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+signal-hook = "0.4.6"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+insta = "1.49.0"
+proptest = "1.12.0"
+rustix = { version = "1.1.6", features = ["process", "pty"] }
+
+[[bench]]
+name = "search"
+harness = false
+
+[[bench]]
+name = "overhead"
+harness = false
 
 [lints.rust]
 unsafe_code = "deny"
