@@ -32,7 +32,8 @@ mod tests {
     #[test]
     fn f_crashes() {
         if DIRTY.load(SeqCst) && std::env::var("CRASH").is_ok() {
-            std::process::abort();
+            let id = std::process::id().to_string();
+            std::process::Command::new("kill").args(["-9", &id]).status().unwrap();
         }
     }
 }

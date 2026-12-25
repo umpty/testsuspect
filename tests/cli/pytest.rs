@@ -253,7 +253,7 @@ fn explains_a_hang_and_a_crash() {
 
     project.write(
         "test_b.py",
-        "import state, os\ndef test_crashes():\n    if state.dirty: os.abort()\n",
+        "import state, os\ndef test_crashes():\n    if state.dirty: os.kill(os.getpid(), 9)\n",
     );
     let found = project.find(&["pytest"]);
     assert_eq!(
@@ -271,7 +271,7 @@ fn a_test_that_crashes_without_the_others_does_not_stop_the_search() {
         ),
         (
             "test_b.py",
-            "import state, os\ndef test_b():\n    if 'a' not in state.dirty: os.abort()\n",
+            "import state, os\ndef test_b():\n    if 'a' not in state.dirty: os.kill(os.getpid(), 9)\n",
         ),
         (
             "test_c.py",
