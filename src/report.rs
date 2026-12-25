@@ -9,6 +9,9 @@ use crate::inspect::{Finding, Inspection};
 use crate::shell;
 use crate::suite::Outcome;
 
+#[cfg(test)]
+mod tests;
+
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 160;
 const LIST: usize = 20;
