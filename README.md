@@ -59,7 +59,7 @@ A hang and a crash of the runner are explained like a failure.
 
 ### When the failure is not certain
 
-A failure that shows in some runs only leads a plain bisection to a wrong test. Here every step weighs all runs so far, and a test is named when fresh runs with it and without it differ by more than chance explains. On 5000 invented suites of 1000 tests of each kind, next to the bisection of detect-test-pollution:
+A plain bisection trusts every run. When a failure shows in some runs only, it ends without an answer or at a wrong test. Here every step weighs all runs so far, and a test is named when fresh runs with it and without it differ by more than chance explains. On 5000 invented suites of 1000 tests of each kind, next to the bisection of detect-test-pollution:
 
 | Suite | Right | Wrong test named | No answer | Runs | Plain: right | Plain: wrong test | Plain: runs |
 |---|---|---|---|---|---|---|---|
@@ -103,6 +103,7 @@ testsuspect find --tests list --test shop.CartTest --junit build/test-results/te
 
 ### What to know
 
+- To explain a failure of a CI run, use its command with the seed that it printed. Seeds of pytest-randomly, Jest, Vitest, PHPUnit, RSpec and Go are followed.
 - Tests run many times and one after the other. A failure that needs two tests at the same time is not found, and the answer says that it did not come back.
 - Your files are left alone, but what your tests do they do in every run. Use `--reset` when they leave something in a database or on disk.
 - After each run, on Ctrl-C and on a hang, everything the command started is ended. A process that moved to a session of its own, such as a Gradle daemon, stays.
