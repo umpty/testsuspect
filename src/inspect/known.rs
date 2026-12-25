@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::{Finding, Inspection, came};
+use super::{Finding, Inspection, Setting, came};
 use crate::hunt::{Count, Field, Hunt, Runs, Seen, Verdict, number};
 use crate::lab::{Lab, Notice, Stop, unfinished};
-use crate::process::{End, Failure};
+use crate::process::{End, Failure, describe};
 use crate::report::{plural, printable};
 use crate::runner::{Call, Order, Runner};
 use crate::suite::{Entry, Log, Outcome, Suite, Test, by_file, groups};
@@ -38,27 +38,35 @@ pub fn inspect(
     lab: &mut Lab<'_>,
     runner: &mut dyn Runner,
     choice: &Choice,
-    mut found: impl FnMut(&Finding, bool) -> bool,
+    mut found: impl FnMut(&Finding, Setting) -> bool,
 ) -> Result<Inspection, Stop> {
     runner.install(&lab.workspace).map_err(|error| Stop::File {
         path: lab.workspace.directory.clone(),
         error,
     })?;
     let mut inspection = Inspection::default();
-    let usual = first(lab, runner, None)?;
+    let has_names = !choice.tests.is_empty();
+    let usual = first(lab, runner, None, has_names)?;
     let mut log = usual.clone();
-    if choice.tests.is_empty() {
+    if !has_names {
         for seed in 1..=choice.shuffles {
             if log.entries.iter().any(fails) {
                 break;
             }
-            log = first(lab, runner, Some(seed))?;
+            log = first(lab, runner, Some(seed), has_names)?;
             inspection.seed = log.entries.iter().any(fails).then_some(seed);
         }
     }
     runner.learn(&log);
     inspection.tests = log.entries.len();
-    inspection.is_parallel = log.is_parallel;
+    inspection.setting = Setting {
+        is_parallel: log.is_parallel,
+        has_reset: lab.has_reset(),
+    };
+    if log.is_parallel {
+        // One test after the other there are longer waits between them.
+        lab.wait_longer();
+    }
     let subjects = subjects(&log, &choice.tests).map_err(|message| Stop::Runner {
         message,
         output: String::new(),
@@ -66,7 +74,11 @@ pub fn inspect(
     let mut known: HashSet<String> = HashSet::new();
     for subject in subjects {
         let runs = lab.runs();
-        let mut finding = explain(lab, runner, &log, &subject, &known, choice)?;
+        let budget = Budget {
+            begun: runs,
+            most: choice.most_runs,
+        };
+        let mut finding = explain(lab, runner, &log, &subject, &known, choice, budget)?;
         let usually = usual.find(&subject.test);
         if inspection.seed.is_some()
             && matches!(finding.verdict, Verdict::Always(_))
@@ -74,7 +86,7 @@ pub fn inspect(
         {
             // It fails alone and in a random order, so in the usual one it gets help.
             runner.learn(&usual);
-            finding = explain(lab, runner, &usual, usually, &known, choice)?;
+            finding = explain(lab, runner, &usual, usually, &known, choice, budget)?;
             runner.learn(&log);
         }
         let is_fine = finding.outcome == Outcome::Passed;
@@ -83,11 +95,11 @@ pub fn inspect(
             && let Some(log) = after_all(lab, runner, &log, &subject)?
             && let Some(last) = log.entries.last()
         {
-            finding = explain(lab, runner, &log, last, &known, choice)?;
+            finding = explain(lab, runner, &log, last, &known, choice, budget)?;
         }
         finding.runs = lab.runs() - runs;
         known.extend(finding.causes.iter().cloned());
-        let goes_on = found(&finding, log.is_parallel);
+        let goes_on = found(&finding, inspection.setting);
         inspection.findings.push(finding);
         if !goes_on {
             break;
@@ -151,7 +163,13 @@ fn fails(entry: &Entry) -> bool {
 }
 
 /// Runs the command of the user, or its tests in a random order.
-fn first(lab: &mut Lab<'_>, runner: &dyn Runner, seed: Option<u32>) -> Result<Log, Stop> {
+/// When the runner fails and no test does, that is an error, unless tests were named.
+fn first(
+    lab: &mut Lab<'_>,
+    runner: &dyn Runner,
+    seed: Option<u32>,
+    has_names: bool,
+) -> Result<Log, Stop> {
     let what = seed.map_or_else(
         || "the whole suite".to_owned(),
         |seed| format!("the whole suite in random order {seed}"),
@@ -168,10 +186,22 @@ fn first(lab: &mut Lab<'_>, runner: &dyn Runner, seed: Option<u32>) -> Result<Lo
             |problem| broken_by("no test ran", problem),
         ));
     }
-    if let Some(problem) = log.problems.first()
-        && !log.entries.iter().any(fails)
-    {
-        return Err(broken_by("the suite is broken", problem));
+    let has_failure = log.entries.iter().any(fails);
+    if let Some(problem) = log.problems.first() {
+        if !has_failure {
+            return Err(broken_by("the suite is broken", problem));
+        }
+        let problem = printable(problem.lines().next().unwrap_or_default());
+        let note = format!("not only tests fail: {problem}");
+        (lab.notify)(Notice::Note(&note));
+    }
+    if let Some(failure) = log.failure.as_ref().filter(|_| !has_failure) {
+        let tests = plural(log.entries.len(), "test");
+        let message = format!("the command failed with {failure}, but none of its {tests} did");
+        if !has_names {
+            return Err(broken(lab, runner, message));
+        }
+        (lab.notify)(Notice::Note(&message));
     }
     Ok(log)
 }
@@ -217,6 +247,11 @@ fn run(
         }
     }
     log.settle(unfinished(&ran));
+    if let End::Exited(status) = ran.end
+        && !status.success()
+    {
+        log.failure = Some(describe(status));
+    }
     let is_hung = |entry: &Entry| entry.outcome == Some(Outcome::Hung);
     if ran.end == End::Stalled && !log.entries.iter().any(is_hung) {
         let problem = "the run hung, and the runner did not tell in which test";
@@ -278,6 +313,7 @@ fn explain(
     subject: &Entry,
     known: &HashSet<String>,
     choice: &Choice,
+    budget: Budget,
 ) -> Result<Finding, Stop> {
     let target = subject.outcome.unwrap_or(Outcome::Failed);
     let before = before(lab, runner, log, subject)?;
@@ -287,6 +323,8 @@ fn explain(
         weights: weights(&before, subject, known),
     };
     let suite = Suite::new(log);
+    let runner_names = |test: &Test| runner.shared_name(test);
+    let namesakes = Namesakes::new(runner_names, &tests, &subject.test);
     let mut bench = Bench {
         lab,
         runner,
@@ -296,8 +334,10 @@ fn explain(
         target,
         message: subject.message.clone(),
         strays: HashMap::new(),
+        namesakes,
     };
-    let mut hunt = Hunt::new(&mut bench, field, choice.most_runs);
+    let most = budget.left(bench.lab).saturating_sub(CERTAIN_TRIES);
+    let mut hunt = Hunt::new(&mut bench, field, most);
     let verdict = match hunt.verdict() {
         Ok(verdict) => verdict,
         Err(stop) => {
@@ -321,6 +361,7 @@ fn explain(
         }
     };
     let name = |test: &usize| tests[*test].label.clone();
+    let unsure = hunt.unsure();
     let left_out = hunt.left_out().map(|test| name(&test)).collect();
     let mut finding = Finding {
         test: subject.test.label.clone(),
@@ -329,13 +370,21 @@ fn explain(
         verdict: verdict.clone(),
         causes: Vec::new(),
         files: Vec::new(),
+        tied: Vec::new(),
         strays: Vec::new(),
         left_out,
         command: None,
         tried: Count::default(),
         runs: 0,
     };
-    let shown: Vec<usize> = match &verdict {
+    if let Verdict::Caused(cause) = &verdict {
+        let strays = bench.strays.remove(&cause.tests).unwrap_or_default();
+        finding.strays = strays.into_iter().collect();
+    }
+    if !finding.strays.is_empty() {
+        finding.verdict = unsure;
+    }
+    let shown: Vec<usize> = match &finding.verdict {
         Verdict::Caused(cause) => cause.tests.clone(),
         Verdict::Unsure {
             smallest: Some(tests),
@@ -344,14 +393,13 @@ fn explain(
         Verdict::Always(_) | Verdict::Random { .. } if target.is_failure() => Vec::new(),
         _ => return Ok(finding),
     };
-    finding.causes = shown.iter().map(name).collect();
-    if let Verdict::Caused(cause) = &verdict {
+    if let Verdict::Caused(cause) = &finding.verdict {
+        finding.causes = shown.iter().map(name).collect();
+        finding.tied = cause.tied.iter().map(name).collect();
         let files = cause.whole.iter().map(|test| tests[*test].file.clone());
         finding.files = files.collect();
-        let strays = bench.strays.remove(&cause.tests).unwrap_or_default();
-        finding.strays = strays.into_iter().collect();
     }
-    bench.command(&shown, &choice.again, &mut finding)?;
+    bench.command(&shown, &choice.again, budget, &mut finding)?;
     Ok(finding)
 }
 
@@ -442,10 +490,62 @@ struct Bench<'a, 'b> {
     target: Outcome,
     message: Option<String>,
     strays: HashMap<Vec<usize>, BTreeSet<String>>,
+    namesakes: Namesakes,
+}
+
+/// How many runs one test may take.
+#[derive(Debug, Clone, Copy)]
+struct Budget {
+    begun: u32,
+    most: u32,
+}
+
+impl Budget {
+    fn left(self, lab: &Lab<'_>) -> u32 {
+        self.most.saturating_sub(lab.runs() - self.begun)
+    }
+}
+
+/// Which tests a runner cannot tell apart, by numbers for the files and the names of the
+/// tests before the subject, and of the subject last. Empty when it can.
+struct Namesakes(Vec<(usize, usize)>);
+
+impl Namesakes {
+    fn new(name: impl Fn(&Test) -> Option<String>, before: &[&Test], subject: &Test) -> Self {
+        let mut files: HashMap<&str, usize> = HashMap::new();
+        let mut names: HashMap<String, usize> = HashMap::new();
+        let tests = before.iter().copied().chain([subject]);
+        let numbers = tests.map(|test| {
+            let next = files.len();
+            let file = *files.entry(&test.file).or_insert(next);
+            let next = names.len();
+            Some((file, *names.entry(name(test)?).or_insert(next)))
+        });
+        Self(numbers.collect::<Option<_>>().unwrap_or_default())
+    }
+
+    /// Adds the tests that have a wanted name in a wanted file.
+    fn with_tied(&self, before: &[usize]) -> Vec<usize> {
+        let Some((subject, tests)) = self.0.split_last() else {
+            return before.to_vec();
+        };
+        let wanted = || before.iter().map(|test| &tests[*test]).chain([subject]);
+        let files: HashSet<usize> = wanted().map(|(file, _)| *file).collect();
+        let names: HashSet<usize> = wanted().map(|(_, name)| *name).collect();
+        let is_wanted =
+            |(file, name): &(usize, usize)| files.contains(file) && names.contains(name);
+        (0..tests.len())
+            .filter(|test| is_wanted(&tests[*test]))
+            .collect()
+    }
 }
 
 impl Runs for Bench<'_, '_> {
     type Stop = Stop;
+
+    fn with_tied(&self, before: &[usize]) -> Vec<usize> {
+        self.namesakes.with_tied(before)
+    }
 
     fn run(&mut self, before: &[usize]) -> Result<Seen, Stop> {
         let mut tests: Vec<&Test> = before.iter().map(|test| self.before[*test]).collect();
@@ -481,6 +581,7 @@ impl Runs for Bench<'_, '_> {
         let strays = log.entries[..place]
             .iter()
             .filter(|entry| !is_chosen(entry))
+            .filter(|entry| self.runner.reaches(&entry.test, self.subject))
             .map(|entry| entry.test.label.clone());
         self.strays
             .entry(before.to_vec())
@@ -520,6 +621,7 @@ impl Bench<'_, '_> {
         &mut self,
         before: &[usize],
         (start, end): &(Vec<String>, Vec<String>),
+        budget: Budget,
         finding: &mut Finding,
     ) -> Result<(), Stop> {
         let mut tests: Vec<&Test> = before.iter().map(|test| self.before[*test]).collect();
@@ -533,10 +635,7 @@ impl Bench<'_, '_> {
             finding.command = Some(again);
             return Ok(());
         };
-        let call = Call {
-            words: words.clone(),
-            ..Call::default()
-        };
+        let call = self.runner.reporting(&self.lab.workspace, &words);
         let what = "the command to show it";
         let is_certain = match &finding.verdict {
             Verdict::Caused(cause) => cause.with.shown == cause.with.runs,
@@ -544,18 +643,26 @@ impl Bench<'_, '_> {
             _ => false,
         };
         let tries = if is_certain { CERTAIN_TRIES } else { TRIES };
-        while finding.tried.runs < tries {
-            let ran = self.lab.run(&call, what)?;
-            let is_shown = match ran.end {
-                End::Stalled => self.target == Outcome::Hung,
-                End::Exited(status) => status.success() == (self.target == Outcome::Passed),
+        let shows = |log: &Log| {
+            let ran = |test: &&Test| log.find(test).is_some();
+            let subject = log.find(self.subject);
+            tests.iter().all(ran) && subject.is_some_and(|entry| entry.outcome == Some(self.target))
+        };
+        while finding.tried.runs < tries && budget.left(self.lab) > 0 {
+            let ran = run(self.lab, self.runner, &call, what, |log| {
+                let came = if shows(log) {
+                    "shows it"
+                } else {
+                    "does not show it"
+                };
+                came.to_owned()
+            });
+            let is_shown = match ran {
+                Ok(log) => shows(&log),
+                // The runner cannot do anything with this command.
+                Err(Stop::Runner { .. } | Stop::File { .. }) => false,
+                Err(stop) => return Err(stop),
             };
-            let came = if is_shown {
-                "shows it"
-            } else {
-                "does not show it"
-            };
-            self.lab.report(what, came, &ran);
             finding.tried.runs += 1;
             finding.tried.shown += u32::from(is_shown);
             if is_shown {

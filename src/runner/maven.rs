@@ -5,6 +5,7 @@ use std::time::SystemTime;
 
 use super::words::without_values;
 use super::{Call, Order, Runner, Workspace, junit};
+use crate::process::Signs;
 use crate::suite::{Log, Suite, Test};
 
 const REPORTS: &str = "surefire-reports";
@@ -78,6 +79,17 @@ impl Runner for Maven {
 
     fn plain(&self, suite: &Suite, tests: &[&Test]) -> Option<Vec<String>> {
         Some(self.chosen(suite, tests))
+    }
+
+    fn reporting(&self, _workspace: &Workspace, words: &[String]) -> Call {
+        Call {
+            words: words.to_vec(),
+            ..Call::default()
+        }
+    }
+
+    fn signs(&self) -> Signs {
+        Signs::Output(&["Running ", "Tests run:"])
     }
 
     /// Only tests of the same module share a run.

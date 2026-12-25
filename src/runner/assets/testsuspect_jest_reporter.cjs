@@ -28,11 +28,18 @@ module.exports = class TestsuspectReporter {
   }
 
   onTestCaseResult(test, result) {
+    const seen = this.seen.get(test.path) ?? new Map()
+    this.seen.set(test.path, seen.set(result.fullName, (seen.get(result.fullName) ?? 0) + 1))
     this.result(test, result)
   }
 
   onTestFileResult(test, results) {
-    for (const result of results.testResults) this.result(test, result)
+    const seen = this.seen.get(test.path) ?? new Map()
+    for (const result of results.testResults) {
+      const count = seen.get(result.fullName) ?? 0
+      if (count > 0) seen.set(result.fullName, count - 1)
+      else this.result(test, result)
+    }
     if (results.testExecError) {
       const message = String(results.failureMessage ?? results.testExecError.message)
       write({ event: 'problem', message: `cannot run ${this.id(test, '').file}\n${message.slice(0, 4000)}` })
@@ -41,10 +48,6 @@ module.exports = class TestsuspectReporter {
   }
 
   result(test, { fullName, status, failureMessages }) {
-    const seen = this.seen.get(test.path) ?? new Set()
-    this.seen.set(test.path, seen)
-    if (seen.has(fullName)) return
-    seen.add(fullName)
     const message = status === 'failed' ? String(failureMessages?.[0] ?? '').slice(0, 2000) : null
     write({ event: 'result', ...this.id(test, fullName), worker: test.path, result: ['passed', 'failed'].includes(status) ? status : 'skipped', message })
   }

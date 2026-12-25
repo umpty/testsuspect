@@ -39,6 +39,9 @@ const RECALIBRATE: u32 = 10;
 const LOCATED: f64 = 0.9;
 const NOT_ONE: f64 = 0.5;
 const ROUNDS: u32 = 4;
+const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
+/// Runs of tied tests without the one that may be the cause.
+const TIED: u32 = 2;
 
 /// What one run told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +59,12 @@ pub trait Runs {
     type Stop;
     /// Runs the tests of `before`, which are in order, and then the subject.
     fn run(&mut self, before: &[usize]) -> Result<Seen, Self::Stop>;
+
+    /// These tests with those that cannot be left out when they run, because the runner
+    /// does not tell them apart.
+    fn with_tied(&self, before: &[usize]) -> Vec<usize> {
+        before.to_vec()
+    }
 }
 
 /// What the search concludes about the subject.
@@ -83,6 +92,8 @@ pub enum Verdict {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cause {
     pub tests: Vec<usize>,
+    /// Those of the tests that could not be left out to see whether they are needed.
+    pub tied: Vec<usize>,
     /// The groups where any test does it, so that it is the group and not a test.
     pub whole: Vec<usize>,
     /// Fresh runs with these tests.
@@ -112,6 +123,22 @@ pub struct Hunt<'a, R: Runs> {
     counts: BTreeMap<Vec<usize>, Count>,
     blocked: BTreeSet<usize>,
     rate: Rate,
+    order: Order,
+}
+
+/// Draws the order of the confirming runs, the same one every time.
+struct Order(u64);
+
+impl Order {
+    fn shuffle(&mut self, items: &mut [usize]) {
+        for last in (1..items.len()).rev() {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            let drawn = usize::try_from(self.0 >> 33).unwrap_or_default();
+            items.swap(last, drawn % (last + 1));
+        }
+    }
 }
 
 impl<'a, R: Runs> Hunt<'a, R> {
@@ -124,7 +151,13 @@ impl<'a, R: Runs> Hunt<'a, R> {
             counts: BTreeMap::new(),
             blocked: BTreeSet::new(),
             rate: Rate::unknown(),
+            order: Order(SEED),
         }
+    }
+
+    /// Takes in runs of the subject alone from before the search.
+    pub fn saw_alone(&mut self, count: Count) {
+        self.counts.insert(Vec::new(), count);
     }
 
     /// Runs until there is a verdict.
@@ -151,7 +184,8 @@ impl<'a, R: Runs> Hunt<'a, R> {
         self.blocked.iter().copied()
     }
 
-    fn unsure(&self) -> Verdict {
+    /// What to say when nothing can be named.
+    pub fn unsure(&self) -> Verdict {
         Verdict::Unsure {
             smallest: self.smallest().map(<[usize]>::to_vec),
             alone: self.count(&[]),
@@ -165,17 +199,15 @@ impl<'a, R: Runs> Hunt<'a, R> {
 
     /// The runs of these tests, as far as they can run.
     fn count(&self, tests: &[usize]) -> Count {
-        let count = if self.blocked.is_empty() {
-            self.counts.get(tests)
-        } else {
-            self.counts.get(&self.runnable(tests))
-        };
+        let count = self.counts.get(&self.runnable(tests));
         count.copied().unwrap_or_default()
     }
 
+    /// What really runs when these tests are asked for.
     fn runnable(&self, tests: &[usize]) -> Vec<usize> {
-        let tests = tests.iter().copied();
-        tests.filter(|test| !self.blocked.contains(test)).collect()
+        let mut tests = self.runs.with_tied(tests);
+        tests.retain(|test| !self.blocked.contains(test));
+        tests
     }
 
     fn probe(&mut self, tests: &[usize]) -> Result<bool, Halt<R::Stop>> {
@@ -282,7 +314,9 @@ impl<'a, R: Runs> Hunt<'a, R> {
         let mut whole = Vec::new();
         if let [test] = tests[..]
             && self.missed_within(&suspects) == before
-            && let Some(other) = suspects.iter().find(|other| **other != test)
+            && let Some(other) = suspects
+                .iter()
+                .find(|other| !self.runnable(&[**other]).contains(&test))
             && self.probe(&[*other])?
         {
             whole.clone_from(&tests);
@@ -343,15 +377,15 @@ impl<'a, R: Runs> Hunt<'a, R> {
         let weights: Vec<f64> = items.iter().map(|item| self.weight(item)).collect();
         let all: Vec<usize> = items.iter().flatten().copied().collect();
         let mut belief = self.belief(&weights, ONE_CAUSE);
+        let everything = self.runnable(&all).len();
         for (tests, count) in &self.counts {
             if tests.is_empty() {
                 continue;
             }
-            let is_all = tests.len() >= all.len();
-            let covers = |item: usize| match has_part_of(tests, &items[item]) {
-                true if is_all => Covers::Reference,
-                true => Covers::Cause,
-                false => Covers::Nothing,
+            let is_all = tests.len() >= everything;
+            let covers = |item: usize| match covered(tests, &items[item]) {
+                Covers::Cause | Covers::Part(_) if is_all => Covers::Reference,
+                covers => covers,
             };
             (0..count.shown).for_each(|_| belief.update(covers, true));
             (0..count.missed()).for_each(|_| belief.update(covers, false));
@@ -363,8 +397,16 @@ impl<'a, R: Runs> Hunt<'a, R> {
             }
             let (best, mass) = belief.best();
             if mass > LOCATED && self.count(&items[best]).shown > 0 {
-                self.learn(&items[best]);
-                return Ok(Some(best));
+                let tied = self.tied_to(&items[best]);
+                let without = self.count(&tied);
+                if tied.is_empty() || without.shown == 0 && without.runs >= TIED {
+                    self.learn(&items[best]);
+                    return Ok(Some(best));
+                }
+                if without.shown == 0 {
+                    self.watch(&tied, items, &mut belief)?;
+                    continue;
+                }
             }
             let reference = self.reference(&all);
             let enough = if self.count(&reference).shown == 0 {
@@ -387,20 +429,44 @@ impl<'a, R: Runs> Hunt<'a, R> {
                 continue;
             }
             let half = belief.half();
-            let tests: Vec<usize> = half
+            let mut tests: Vec<usize> = half
                 .iter()
                 .flat_map(|item| &items[*item])
                 .copied()
                 .collect();
-            let shown = self.probe(&tests)?;
-            belief.update(
-                |item| match half.binary_search(&item) {
-                    Ok(_) => Covers::Cause,
-                    Err(_) => Covers::Nothing,
-                },
-                shown,
-            );
+            let tied = self.tied_to(&tests);
+            if !tied.is_empty() {
+                let runs = self.runnable(&tests);
+                let covered = (0..items.len()).filter(|item| has_part_of(&runs, &items[*item]));
+                let mass: f64 = covered.map(|item| belief.at(item)).sum();
+                if mass > LOCATED * (1.0 - belief.nowhere()) {
+                    // This run would have nearly all suspects and tell nothing.
+                    tests = tied;
+                }
+            }
+            self.watch(&tests, items, &mut belief)?;
         }
+    }
+
+    /// Runs the tests and weighs what that says about each item.
+    fn watch(
+        &mut self,
+        tests: &[usize],
+        items: &[Vec<usize>],
+        belief: &mut Belief,
+    ) -> Result<(), Halt<R::Stop>> {
+        let shown = self.probe(tests)?;
+        // A test that had to be left out counts as tried, or it would be chosen for ever.
+        let tests = self.runs.with_tied(tests);
+        belief.update(|item| covered(&tests, &items[item]), shown);
+        Ok(())
+    }
+
+    /// The tests that run too when these are asked for.
+    fn tied_to(&self, tests: &[usize]) -> Vec<usize> {
+        let mut runs = self.runnable(tests);
+        runs.retain(|test| !tests.contains(test));
+        runs
     }
 
     /// The fewest of these tests that are known to have the cause.
@@ -458,10 +524,14 @@ impl<'a, R: Runs> Hunt<'a, R> {
                 let tail = belief.tail();
                 let tests = joined(&needed, &rest[tail..]);
                 let shown = self.probe(&tests)?;
+                let runs = self.runnable(&tests);
+                let first = (0..tail).find(|place| has_part_of(&runs, &rest[*place]));
                 belief.update(
                     |place| {
                         if place >= tail {
                             Covers::Cause
+                        } else if shown && first.is_some_and(|first| place >= first) {
+                            Covers::Part(0.5)
                         } else {
                             Covers::Nothing
                         }
@@ -481,37 +551,34 @@ impl<'a, R: Runs> Hunt<'a, R> {
     /// Runs the tests and the same tests with one left out, in turn, until chance
     /// is no longer an explanation. Returns nothing when the search has to go on.
     fn confirm(&mut self, located: Located) -> Result<Option<Verdict>, Halt<R::Stop>> {
-        let Located { mut tests, whole } = located;
+        let Located { tests, mut whole } = located;
+        let mut tests = self.runnable(&tests);
+        if tests.len() > 1 {
+            whole.clear();
+        }
         self.learn(&tests);
         let certain = self.rate.certain();
         let early = self.count(&[]);
         let mut with = Count::default();
-        let mut parts: Vec<Count> = vec![Count::default(); tests.len()];
-        if tests.len() == 1 {
-            parts[0] = early;
-        }
-        let mut round = 0;
+        let mut parts = self.parts(&tests);
         loop {
-            // Every other round goes backwards. A result can depend on the run before it,
-            // and runs that always follow each other the same way would hide that.
-            round += 1;
-            if round % 2 == 1 {
-                with.add(self.probe(&tests)?);
-            }
-            for step in 0..parts.len() {
-                let left_out = if round % 2 == 1 {
-                    step
-                } else {
-                    parts.len() - 1 - step
-                };
-                if evidence(with, parts[left_out], certain) < PROVEN {
+            // Always the same turns could follow a rhythm of the runner, such as starting
+            // with what failed last time, and take that for a cause.
+            let mut turns: Vec<usize> = (0..=tests.len()).collect();
+            self.order.shuffle(&mut turns);
+            for turn in turns {
+                if turn == tests.len() {
+                    with.add(self.probe(&tests)?);
+                } else if let Some(part) = parts[turn]
+                    && evidence(with, part, certain) < PROVEN
+                {
                     let mut others = tests.clone();
-                    others.remove(left_out);
-                    parts[left_out].add(self.probe(&others)?);
+                    others.remove(turn);
+                    let shown = self.probe(&others)?;
+                    if let Some(part) = &mut parts[turn] {
+                        part.add(shown);
+                    }
                 }
-            }
-            if round % 2 == 0 {
-                with.add(self.probe(&tests)?);
             }
             if tests.len() == 1
                 && let Some(after) = self.remains(early)?
@@ -519,42 +586,52 @@ impl<'a, R: Runs> Hunt<'a, R> {
                 let before = early;
                 return Ok(Some(Verdict::Remains { before, after }));
             }
-            if with.shown >= ENOUGH
-                && parts
-                    .iter()
-                    .all(|part| evidence(with, *part, certain) >= PROVEN)
-            {
-                let without = parts
-                    .iter()
-                    .copied()
-                    .min_by(|a, b| {
-                        evidence(with, *a, certain).total_cmp(&evidence(with, *b, certain))
-                    })
+            let odds = |part: &Count| evidence(with, *part, certain);
+            if with.shown >= ENOUGH && parts.iter().flatten().all(|part| odds(part) >= PROVEN) {
+                let least = parts.iter().flatten().copied();
+                let without = least
+                    .min_by(|a, b| odds(a).total_cmp(&odds(b)))
                     .unwrap_or_default();
+                let tied = parts.iter().zip(&tests);
+                let tied = tied.filter(|(part, _)| part.is_none());
                 return Ok(Some(Verdict::Caused(Cause {
+                    tied: tied.map(|(_, test)| *test).collect(),
                     tests,
                     whole,
                     with,
                     without,
                 })));
             }
-            let same = parts
-                .iter()
-                .position(|part| part.shown > 0 && evidence(with, *part, certain) <= DISPROVEN);
+            let same = parts.iter().position(|part| {
+                part.is_some_and(|part| part.shown > 0 && odds(&part) <= DISPROVEN)
+            });
             if let Some(same) = same
                 && tests.len() > 1
             {
                 tests.remove(same);
                 with = Count::default();
-                parts = vec![Count::default(); tests.len()];
-                if tests.len() == 1 {
-                    parts[0] = self.count(&[]);
-                }
+                parts = self.parts(&tests);
             } else if same.is_some() || (with.shown == 0 && with.runs >= REPRODUCE) {
                 self.rate = Rate::unknown();
                 return Ok(None);
             }
         }
+    }
+
+    /// Nothing seen yet for each of the tests left out, except for a single one, where
+    /// that is the subject alone. No count at all for a test that cannot be left out.
+    fn parts(&self, tests: &[usize]) -> Vec<Option<Count>> {
+        if tests.len() == 1 {
+            return vec![Some(self.count(&[]))];
+        }
+        let can_go = |left_out: usize| {
+            let mut others = tests.to_vec();
+            let test = others.remove(left_out);
+            !self.runnable(&others).contains(&test)
+        };
+        (0..tests.len())
+            .map(|left_out| can_go(left_out).then(Count::default))
+            .collect()
     }
 
     /// Tells whether the subject shows the effect alone since the tests ran, every
@@ -580,6 +657,16 @@ impl<'a, R: Runs> Hunt<'a, R> {
 struct Located {
     tests: Vec<usize>,
     whole: Vec<usize>,
+}
+
+/// How much of the item is among these tests, which are in order.
+fn covered(tests: &[usize], item: &[usize]) -> Covers {
+    let there = item.iter().filter(|test| tests.binary_search(test).is_ok());
+    match there.count() {
+        0 => Covers::Nothing,
+        all if all == item.len() => Covers::Cause,
+        some => Covers::Part(number(some) / number(item.len())),
+    }
 }
 
 /// Whether any test of the item is among these tests, which are in order.

@@ -10,7 +10,23 @@ const REPORTER: &str = include_str!("assets/testsuspect_jest_reporter.cjs");
 const SEQUENCER: &str = include_str!("assets/testsuspect_jest_sequencer.cjs");
 
 /// Options with a value that choose tests or that are set here.
-const CHOOSING: [&str; 4] = ["-t", "--testNamePattern", "--seed", "--testSequencer"];
+const CHOOSING: [&str; 7] = [
+    "-t",
+    "--testNamePattern",
+    "--seed",
+    "--testSequencer",
+    "--outputFile",
+    "--reporters",
+    "--coverageReporters",
+];
+const REPLACED: [&str; 6] = [
+    "--bail",
+    "-b",
+    "--randomize",
+    "--coverage",
+    "--json",
+    "--runTestsByPath",
+];
 
 /// Jest takes the order of files from a sequencer. Within a file it has its own.
 pub(super) struct Jest {
@@ -53,7 +69,7 @@ impl Jest {
     /// The command without what chooses tests by name or ends the run early.
     fn bare(&self) -> Vec<String> {
         let words = without_values(&self.words, &CHOOSING);
-        let words = without_flags(&words, &["--bail", "-b", "--randomize", "--coverage"]);
+        let words = without_flags(&words, &REPLACED);
         with(&words, self.random())
     }
 
@@ -116,9 +132,19 @@ impl Runner for Jest {
             return None;
         };
         let mut words = without_words(&self.bare(), &self.paths);
+        // Without this the name of a file is a pattern that can match others, or nothing.
+        words.push("--runTestsByPath".into());
         words.push(file.file.into());
         words.extend(names(suite, tests, escape));
         Some([&self.start[..], &words].concat())
+    }
+
+    fn reporting(&self, workspace: &Workspace, words: &[String]) -> Call {
+        self.call(workspace, &words[self.start.len()..], Vec::new())
+    }
+
+    fn shared_name(&self, test: &Test) -> Option<String> {
+        Some(test.name.clone())
     }
 
     fn learn(&mut self, log: &Log) {
@@ -163,7 +189,8 @@ pub(super) fn names(
     }
     let wanted: Vec<String> = tests.iter().map(|test| pattern(&test.name)).collect();
     let others = suite.others(&chosen);
-    let rest: Vec<String> = others.iter().map(|test| pattern(&test.name)).collect();
+    let mut rest: Vec<String> = others.iter().map(|test| pattern(&test.name)).collect();
+    rest.retain(|name| !wanted.contains(name));
     vec!["-t".into(), shortest(&wanted, &rest)]
 }
 

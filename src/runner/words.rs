@@ -45,6 +45,18 @@ pub(super) fn without_flags(words: &[String], names: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// Puts words behind the ones that start the runner.
+pub(super) fn inserted(
+    words: &[String],
+    start: usize,
+    added: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    let mut all = words[..start].to_vec();
+    all.extend(added);
+    all.extend_from_slice(&words[start..]);
+    all
+}
+
 /// Removes the given words, each once, the last ones first.
 pub(super) fn without_words(words: &[String], removed: &[String]) -> Vec<String> {
     let mut kept = words.to_vec();

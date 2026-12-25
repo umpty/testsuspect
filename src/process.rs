@@ -1,7 +1,7 @@
 //! Runs a command of the user and leaves nothing of it behind.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -78,8 +78,10 @@ pub enum End {
 pub struct Ran {
     pub end: End,
     pub elapsed: Duration,
-    /// The longest time without any progress.
+    /// The longest time without any output.
     pub quiet: Duration,
+    /// The longest time without a test that started or ended, once the first did.
+    pub gap: Duration,
     /// Processes that were still there afterwards, and were ended.
     pub left_behind: bool,
 }
@@ -116,12 +118,102 @@ impl Files {
     }
 }
 
+/// What tells that a test started or ended while a command runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signs {
+    /// Growth of the report.
+    Report,
+    /// Any of these texts in the standard output.
+    Output(&'static [&'static str]),
+    /// Nothing does.
+    Unknown,
+}
+
+/// How long to wait for a command. It counts as hung when any of these is over.
+#[derive(Debug, Clone, Copy)]
+pub struct Patience {
+    /// Without any output.
+    pub silence: Duration,
+    /// Without a test that starts or ends, once the first did.
+    pub gap: Duration,
+    /// Altogether.
+    pub whole: Duration,
+}
+
+impl Patience {
+    const ENDLESS: Self = Self {
+        silence: Duration::MAX,
+        gap: Duration::MAX,
+        whole: Duration::MAX,
+    };
+}
+
+/// What a command did since the last look.
+#[derive(Debug, Clone, Copy, Default)]
+struct Progress {
+    has_output: bool,
+    has_sign: bool,
+}
+
+/// Follows what a command writes.
+struct Meter<'a> {
+    files: &'a Files,
+    signs: Signs,
+    size: u64,
+    report: u64,
+    /// The place in the output up to which signs were looked for.
+    read: u64,
+}
+
+impl Meter<'_> {
+    fn look(&mut self) -> Result<Progress, Failure> {
+        let size = self.files.size();
+        if size > MOST_OUTPUT {
+            return Err(Failure::TooMuch);
+        }
+        let has_output = size != self.size;
+        self.size = size;
+        Ok(Progress {
+            has_output,
+            has_sign: has_output && self.has_sign(),
+        })
+    }
+
+    fn has_sign(&mut self) -> bool {
+        match self.signs {
+            Signs::Unknown => false,
+            Signs::Report => {
+                let before = self.report;
+                let metadata = self.files.report.metadata();
+                self.report = metadata.map_or(before, |metadata| metadata.len());
+                self.report != before
+            }
+            // Without the output there are no signs, and the silence still counts.
+            Signs::Output(texts) => self.finds(texts).unwrap_or(false),
+        }
+    }
+
+    fn finds(&mut self, texts: &[&str]) -> io::Result<bool> {
+        let mut file = File::open(&self.files.stdout)?;
+        file.seek(SeekFrom::Start(self.read))?;
+        let mut new = Vec::new();
+        file.read_to_end(&mut new)?;
+        // Only whole lines, so that no sign is cut in two.
+        let end = new.iter().rposition(|byte| *byte == b'\n');
+        let whole = &new[..end.map_or(0, |end| end + 1)];
+        self.read += u64::try_from(whole.len()).unwrap_or_default();
+        let whole = String::from_utf8_lossy(whole);
+        Ok(texts.iter().any(|text| whole.contains(text)))
+    }
+}
+
 /// Runs the command in a process group of its own, so that it can be ended with all
 /// that it started, and waits until all of that is gone.
 pub fn run(
     command: &mut Command,
     files: &Files,
-    stall: Duration,
+    signs: Signs,
+    patience: &Patience,
     interrupt: &Interrupt,
 ) -> Result<Ran, Failure> {
     let create = |path: &Path| {
@@ -138,28 +230,29 @@ pub fn run(
         create(&files.stderr)?
     };
     command.stdin(Stdio::null()).stdout(stdout).stderr(stderr);
-    let mut size = 0;
-    supervise(command, stall, interrupt, || {
-        let before = size;
-        size = files.size();
-        if size > MOST_OUTPUT {
-            return Err(Failure::TooMuch);
-        }
-        Ok(size != before)
-    })
+    let mut meter = Meter {
+        files,
+        signs,
+        size: 0,
+        report: 0,
+        read: 0,
+    };
+    supervise(command, patience, interrupt, || meter.look())
 }
 
 /// Runs the command with the terminal of this program as output.
 pub fn show(command: &mut Command, interrupt: &Interrupt) -> Result<Ran, Failure> {
     command.stdin(Stdio::null());
-    supervise(command, Duration::MAX, interrupt, || Ok(false))
+    supervise(command, &Patience::ENDLESS, interrupt, || {
+        Ok(Progress::default())
+    })
 }
 
 fn supervise(
     command: &mut Command,
-    stall: Duration,
+    patience: &Patience,
     interrupt: &Interrupt,
-    mut has_progress: impl FnMut() -> Result<bool, Failure>,
+    mut look: impl FnMut() -> Result<Progress, Failure>,
 ) -> Result<Ran, Failure> {
     let begun = Instant::now();
     let child = command
@@ -171,6 +264,7 @@ fn supervise(
         })?;
     let mut group = Group::new(child);
     let (mut last, mut quiet) = (begun, Duration::ZERO);
+    let (mut sign, mut gap) = (None::<Instant>, Duration::ZERO);
     loop {
         if let Some(status) = group.child.try_wait().map_err(Failure::Wait)? {
             let elapsed = begun.elapsed();
@@ -180,6 +274,7 @@ fn supervise(
                 end: End::Exited(status),
                 elapsed,
                 quiet: quiet.max(last.elapsed()),
+                gap: gap.max(sign.map_or(Duration::ZERO, |sign| sign.elapsed())),
                 left_behind,
             });
         }
@@ -187,16 +282,25 @@ fn supervise(
             group.end(&STOP, interrupt);
             return Err(Failure::Interrupted(signal));
         }
-        if has_progress()? {
+        let progress = look()?;
+        quiet = quiet.max(last.elapsed());
+        let since = sign.map_or(Duration::ZERO, |sign| sign.elapsed());
+        gap = gap.max(since);
+        if progress.has_output {
             last = Instant::now();
         }
-        quiet = quiet.max(last.elapsed());
-        if last.elapsed() > stall {
+        if progress.has_sign {
+            sign = Some(Instant::now());
+        }
+        let is_quiet = last.elapsed() > patience.silence;
+        let is_stuck = !progress.has_sign && since > patience.gap;
+        if is_quiet || is_stuck || begun.elapsed() > patience.whole {
             group.end(&STOP, interrupt);
             return Ok(Ran {
                 end: End::Stalled,
                 elapsed: begun.elapsed(),
                 quiet,
+                gap,
                 left_behind: false,
             });
         }
@@ -224,7 +328,7 @@ impl Group {
 
     fn is_alive(&self) -> bool {
         self.id
-            .is_some_and(|id| test_kill_process_group(id).is_ok())
+            .is_some_and(|id| test_kill_process_group(id).is_ok() && has_living(id))
     }
 
     /// Takes the status of what has ended, without which the group counts as alive.
@@ -279,6 +383,31 @@ impl Group {
             interrupt.put(signal);
         }
     }
+}
+
+/// Whether any process of the group still runs. In a container without an init process
+/// nobody collects the orphans that ended, and the system counts them as part of it.
+#[cfg(target_os = "linux")]
+fn has_living(group: Pid) -> bool {
+    let group = group.as_raw_nonzero().to_string();
+    let Ok(processes) = std::fs::read_dir("/proc") else {
+        return true;
+    };
+    processes.filter_map(Result::ok).any(|process| {
+        let stat = std::fs::read_to_string(process.path().join("stat")).unwrap_or_default();
+        // The state, the parent and the group follow the name, which can hold anything.
+        let mut fields = stat
+            .rsplit_once(')')
+            .map_or("", |(_, rest)| rest)
+            .split(' ');
+        let state = fields.nth(1);
+        fields.nth(1) == Some(&group) && !matches!(state, Some("Z" | "X"))
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn has_living(_group: Pid) -> bool {
+    true
 }
 
 impl Drop for Group {

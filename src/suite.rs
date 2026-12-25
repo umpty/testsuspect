@@ -67,6 +67,10 @@ pub struct Log {
     pub paths: Vec<String>,
     /// Whether tests ran at the same time.
     pub is_parallel: bool,
+    /// The directory that files are named from, when that is not the current one.
+    pub root: Option<String>,
+    /// How the runner failed, when it did.
+    pub failure: Option<String>,
     /// The version of the runner, when that makes a difference.
     pub version: Option<String>,
     places: HashMap<(String, String), usize>,

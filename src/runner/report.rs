@@ -18,6 +18,10 @@ enum Event {
         #[serde(default)]
         parallel: bool,
         version: Option<String>,
+        root: Option<String>,
+    },
+    Paths {
+        paths: Vec<String>,
     },
     Problem {
         message: String,
@@ -66,12 +70,15 @@ pub(super) fn read(
                 paths,
                 parallel,
                 version,
+                root,
             } => {
                 log.seed = seed;
                 log.paths = paths;
                 log.is_parallel = parallel;
                 log.version = version;
+                log.root = root;
             }
+            Event::Paths { paths } => log.paths = paths,
             Event::Problem { message } => log.problems.push(message),
             Event::Start(test) => {
                 let (test, worker) = named(test);

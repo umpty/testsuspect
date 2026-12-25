@@ -1,10 +1,9 @@
 use std::fs;
 use std::io;
-use std::path::Path;
 
 use super::jest::{label, names, parse};
 use super::pattern::escape;
-use super::words::{with, without_flags, without_values};
+use super::words::{with, without_flags, without_values, without_words};
 use super::{Call, Order, Runner, Workspace, report};
 use crate::suite::{Log, Suite, Test};
 
@@ -12,7 +11,9 @@ const REPORTER: &str = include_str!("assets/testsuspect_vitest.mjs");
 
 /// Options with a value that choose tests or that are set here. Vitest refuses an option
 /// that is given twice.
-const CHOOSING: [&str; 5] = [
+const CHOOSING: [&str; 7] = [
+    "--reporter",
+    "--outputFile",
     "-t",
     "--testNamePattern",
     "--bail",
@@ -40,6 +41,7 @@ pub(super) struct Vitest {
     start: Vec<String>,
     /// What follows it.
     words: Vec<String>,
+    paths: Vec<String>,
     /// The seed of `sequence.shuffle`.
     seed: Option<String>,
     version: Option<String>,
@@ -50,6 +52,7 @@ impl Vitest {
         Self {
             start: words[..=last].to_vec(),
             words: without_flags(&words[last + 1..], &["--watch", "-w"]),
+            paths: Vec::new(),
             seed: None,
             version: None,
         }
@@ -156,18 +159,26 @@ impl Runner for Vitest {
         let [file] = &chosen[..] else {
             return None;
         };
-        let mut words = self.bare();
-        // Words that name files narrow the run, and only the last file is wanted.
-        words.retain(|word| word == "run" || !Path::new(word).exists());
+        let mut words = without_words(&self.bare(), &self.paths);
         words.push(file.file.into());
         words.extend(self.random());
         words.extend(names(suite, tests, |name| self.pattern(name)));
         Some([&self.start[..], &words].concat())
     }
 
+    fn reporting(&self, workspace: &Workspace, words: &[String]) -> Call {
+        let words = without_flags(&words[self.start.len()..], &["--run"]);
+        self.call(workspace, &words, Vec::new())
+    }
+
+    fn shared_name(&self, test: &Test) -> Option<String> {
+        Some(self.pattern(&test.name))
+    }
+
     fn learn(&mut self, log: &Log) {
         self.seed.clone_from(&log.seed);
         self.version.clone_from(&log.version);
+        self.paths.clone_from(&log.paths);
     }
 
     fn read(&self, workspace: &Workspace) -> io::Result<Log> {

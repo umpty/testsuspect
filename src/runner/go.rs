@@ -4,7 +4,9 @@ use std::io;
 use serde::Deserialize;
 
 use super::pattern::{any_of, escape};
+use super::words::inserted;
 use super::{Call, Order, Runner, Workspace};
+use crate::process::Signs;
 use crate::suite::{Log, Outcome, Suite, Test};
 
 /// Options of `go test` that may be followed by a value.
@@ -54,7 +56,11 @@ const VALUES: [&str; 43] = [
     "trace",
 ];
 /// What chooses tests, ends early, writes files, or is set here.
-const REPLACED: [&str; 17] = [
+const REPLACED: [&str; 21] = [
+    "blockprofile",
+    "mutexprofile",
+    "trace",
+    "outputdir",
     "run",
     "skip",
     "bench",
@@ -181,6 +187,22 @@ impl Runner for Go {
 
     fn plain(&self, _suite: &Suite, tests: &[&Test]) -> Option<Vec<String>> {
         Some(self.chosen(tests, &[]))
+    }
+
+    fn reporting(&self, _workspace: &Workspace, words: &[String]) -> Call {
+        Call {
+            words: inserted(words, self.start.len(), ["-json".to_owned()]),
+            ..Call::default()
+        }
+    }
+
+    fn signs(&self) -> Signs {
+        Signs::Output(&[
+            r#""Action":"run""#,
+            r#""Action":"pass""#,
+            r#""Action":"fail""#,
+            r#""Action":"skip""#,
+        ])
     }
 
     fn learn(&mut self, log: &Log) {

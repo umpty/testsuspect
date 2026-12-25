@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 
-use crate::process::Files;
+use crate::process::{Files, Signs};
 use crate::suite::{Log, Suite, Test};
 pub use custom::{Custom, Template};
 
@@ -106,6 +106,20 @@ pub trait Runner {
     /// A command that runs these tests in this order without any help from here,
     /// when the runner has one.
     fn plain(&self, suite: &Suite, tests: &[&Test]) -> Option<Vec<String>>;
+
+    /// The words of such a command with a report. Nothing else changes.
+    fn reporting(&self, workspace: &Workspace, words: &[String]) -> Call;
+
+    /// How this runner is told to run a test, when that is the same for tests of the same
+    /// name in other files. They cannot be told apart in one run.
+    fn shared_name(&self, _test: &Test) -> Option<String> {
+        None
+    }
+
+    /// What tells during a run that a test started or ended.
+    fn signs(&self) -> Signs {
+        Signs::Report
+    }
 
     /// Takes over what the first run tells, such as the seed that was drawn.
     fn learn(&mut self, _log: &Log) {}

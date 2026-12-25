@@ -59,6 +59,8 @@ def pytest_cmdline_main(config):
             ("newfirst", False),
             ("stepwise", False),
             ("stepwise_skip", False),
+            ("xmlpath", None),
+            ("htmlpath", None),
         ):
             if hasattr(option, name):
                 setattr(option, name, value)
@@ -78,6 +80,7 @@ def pytest_configure(config):
         event="info",
         seed=str(seed) if isinstance(seed, int) else None,
         paths=[path for path in map(str, config.args) if path in given],
+        root=os.path.relpath(str(config.rootdir)),
         parallel=not reports_here or bool(getattr(config.option, "numprocesses", None)),
     )
     if TESTS:

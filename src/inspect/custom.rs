@@ -4,13 +4,15 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::{Finding, Inspection, came};
+use super::{Finding, Inspection, Setting, came};
 use crate::hunt::{Count, Field, Hunt, Runs, Seen, Verdict, number};
 use crate::lab::{Lab, Stop, unfinished};
 use crate::process::{End, describe};
 use crate::runner::{Call, Custom, junit};
 use crate::suite::{Log, Outcome};
 
+/// Runs of the subject alone, before anything else can leave something behind.
+const ALONE: u32 = 2;
 /// Runs of the cause without the subject, to see that it does not fail by itself.
 const CONTROLS: u32 = 3;
 /// Exit codes from here on are signals, as shells report them.
@@ -38,7 +40,10 @@ pub fn inspect(
         names: HashSet::new(),
         message: None,
     };
-    bench.outcome(&[], true)?;
+    let mut alone = Vec::new();
+    for _ in 0..ALONE {
+        alone.push(bench.outcome(&[], true)?);
+    }
     let everything: Vec<usize> = (0..before.len()).collect();
     let after = bench.outcome(&everything, true)?;
     bench.target = after;
@@ -63,7 +68,15 @@ pub fn inspect(
         weights: weights.collect(),
         groups: everything.iter().map(|test| *test..test + 1).collect(),
     };
-    let verdict = Hunt::new(&mut bench, field, most_runs).verdict()?;
+    let is_shown = |outcome: &&Outcome| **outcome == after;
+    let shown = alone.iter().filter(is_shown).count();
+    let most = most_runs.saturating_sub(bench.lab.runs() + CONTROLS);
+    let mut hunt = Hunt::new(&mut bench, field, most);
+    hunt.saw_alone(Count {
+        shown: u32::try_from(shown).unwrap_or(ALONE),
+        runs: ALONE,
+    });
+    let verdict = hunt.verdict()?;
     let mut finding = Finding {
         test: subject.to_owned(),
         outcome: after,
@@ -71,6 +84,7 @@ pub fn inspect(
         verdict: verdict.clone(),
         causes: Vec::new(),
         files: Vec::new(),
+        tied: Vec::new(),
         strays: Vec::new(),
         left_out: Vec::new(),
         command: None,
@@ -100,7 +114,9 @@ pub fn inspect(
             }
         }
     }
-    finding.causes = shown.iter().map(|test| before[*test].to_owned()).collect();
+    if matches!(verdict, Verdict::Caused(_)) {
+        finding.causes = shown.iter().map(|test| before[*test].to_owned()).collect();
+    }
     if custom.template.stands_alone() {
         let mut tests: Vec<&str> = shown.iter().map(|test| before[*test]).collect();
         tests.push(subject);
@@ -111,6 +127,10 @@ pub fn inspect(
         tests: custom.tests.len(),
         runs: finding.runs,
         findings: vec![finding],
+        setting: Setting {
+            is_parallel: false,
+            has_reset: bench.lab.has_reset(),
+        },
         ..Inspection::default()
     })
 }
