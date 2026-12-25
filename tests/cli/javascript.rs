@@ -335,7 +335,7 @@ fn a_test_of_the_same_name_in_another_file_is_not_blamed() {
 fn a_cause_that_always_runs_with_its_namesake_is_named_with_it() {
     let writes = "test('writes', () => { fs.writeFileSync('left', '') })\n";
     let Some(project) = project(&[
-        ("a.test.js", &jest(&(writes.to_owned() + &many(2)))),
+        ("a.test.js", &jest(&(writes.to_owned() + &many(40)))),
         (
             "z.test.js",
             &jest(&("test('writes', () => {})\n".to_owned() + &many(2) + READS)),
@@ -346,8 +346,6 @@ fn a_cause_that_always_runs_with_its_namesake_is_named_with_it() {
     let found = project.find(&[
         "--reset",
         "rm -f left",
-        "--shuffle",
-        "20",
         "node_modules/.bin/jest",
         "--runInBand",
     ]);
