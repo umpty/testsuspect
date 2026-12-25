@@ -2,6 +2,8 @@ import json
 import os
 import random
 
+import pytest
+
 REPORT = os.environ.get("TESTSUSPECT_REPORT")
 TESTS = os.environ.get("TESTSUSPECT_TESTS")
 PART = TESTS or os.environ.get("TESTSUSPECT_PART")
@@ -29,23 +31,13 @@ def chosen():
         return json.load(tests)
 
 
-def tryfirst(hook):
-    hook.tryfirst = True
-    return hook
-
-
-def trylast(hook):
-    hook.trylast = True
-    return hook
-
-
-@tryfirst
+@pytest.hookimpl(tryfirst=True)
 def pytest_load_initial_conftests(early_config):
     if PART and hasattr(early_config.known_args_namespace, "cov_source"):
         early_config.known_args_namespace.cov_source = []
 
 
-@tryfirst
+@pytest.hookimpl(tryfirst=True)
 def pytest_cmdline_main(config):
     option = config.option
     if PART:
@@ -71,7 +63,7 @@ def pytest_cmdline_main(config):
             option.randomly_seed = int(SEED)
 
 
-@trylast
+@pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     global reports_here
     if WORKER:
@@ -91,7 +83,7 @@ def pytest_configure(config):
         config.args = [os.path.join(str(config.rootdir), file) for file in files]
 
 
-@trylast
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items):
     if TESTS:
         by_id = {}
