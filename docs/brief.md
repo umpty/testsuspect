@@ -87,7 +87,7 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 |---|---|
 | Arguments | The command is run as a list of words, never through a shell. Only `--reset` is a shell script, because that is what it is for |
 | The command of the user | It has the rights of the user and is trusted like in a terminal. It gets a process group of its own. After every run, on Ctrl-C and on a hang, all of the group is ended, first with a signal it can handle. A process that starts a session of its own is out of reach |
-| Names of tests | Any text. Passed as single arguments, escaped in patterns, quoted in the command that is printed, and control characters are shown as escapes |
+| Names of tests | Any text. Passed as single arguments, escaped in patterns, quoted in the command that is printed for sh, bash, zsh and fish, with control characters for bash and zsh only, and control characters are shown as escapes |
 | Reports and output of a runner | Read as text, with lines that are cut off or not understood left out. At most 2 GiB of output and 256 MiB for one XML file. XML without document types |
 | Temporary files | A directory with a random name that only the user can read, removed at the end, also after a signal |
 
@@ -95,10 +95,11 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 
 - **Probabilities instead of a fixed number of repeats.** The search keeps a probability for each test, together with the rate at which the failure shows. A run changes both. When the failure is certain this is a bisection. When it is not, more runs are spent where they tell the most, and nothing has to be set by the user.
 - **No answer is an answer.** The proof uses fresh runs only, because the run that led to a test says nothing about it any more. It asks for evidence of 150 to 1, and on Ctrl-C or at the limit what is known so far is told.
-- **Rounds with and without the cause change their order.** Some runners start with what failed last time, as Gradle does, and runs that always follow each other the same way made a wrong pair out of that.
+- **The runs with and without the cause come in a random order**, the same one every time. Some runners start with what failed last time, as Gradle does, and runs that always follow each other the same way made a wrong pair out of that.
+- **What stays on disk is never ruled out without `--reset`.** The run of the suite comes first and can leave it behind, and then a test that fails alone says nothing about the other tests. In the general mode the test runs alone first, which shows it.
 - **The first half that is tried is what shares a file or a process with the failing test.** It holds the cause more often, and it is quick to run.
 - **The runner is asked, not parsed, where it can be.** pytest, Jest, Vitest and RSpec load a small plugin that reports each test as it starts and ends, so that a crash and a hang have a name. The others have a report of their own that is written during the run. Only `cargo test` is read from its text.
-- **The command to show it is run before it is printed.** When a project reorders its own tests, as pytest does with its own suite, the command of the runner does not show the failure, and `testsuspect run` is printed instead.
+- **The command to show it is run before it is printed**, with the report of the runner, because an exit code is also wrong for a file that does not exist. When a project reorders its own tests, as pytest does with its own suite, the command of the runner does not show the failure, and `testsuspect run` is printed instead.
 
 ## Checked against known cases
 

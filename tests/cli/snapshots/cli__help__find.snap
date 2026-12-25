@@ -19,10 +19,14 @@ Options:
       --shuffle <NUMBER>   Try up to this many random orders when no test fails
                            [default: 0]
       --reset <COMMAND>    Run this shell command before every run, to put back
-                           what tests leave behind
-      --max-runs <NUMBER>  Stop after this many runs for one test [default: 200]
+                           what tests leave behind. What it starts in the
+                           background is ended before the run
+      --max-runs <NUMBER>  Stop after this many runs for one test, besides those
+                           of the whole suite [default: 200]
       --timeout <SECONDS>  Take a run for hung after this many seconds without
-                           any output or result [default: 300]
+                           output, or without a test that starts or ends. With
+                           --tests also after ten times as long altogether
+                           [default: 300]
       --tests <FILE>       For any other runner: a file with one test per line,
                            in the order of the suite. - reads standard input
       --junit <PATH>       For any other runner: the JUnit XML file that it
@@ -49,14 +53,20 @@ command:
 With --json the document has:
   runner, tests, runs  the runner, and how many tests and runs there were
   seed                 the --shuffle order that failed, or null
+  reset                whether --reset was given
   findings             one object for each test that was explained:
     test, outcome      its name, and how it ended in the suite: passed, failed,
                        hung or crashed. The counts below are about this outcome
     message            the message of the failure, or null
-    verdict            caused, always, random, remains, unseen or unsure
-    causes             the tests that together cause it, in order
+    verdict            caused, always, random, remains, unseen or unsure.
+    Without
+                       --reset, always can also mean that something stays behind
+    causes             the tests that together cause it, in order. Empty for
+                       every verdict but caused
     files              files of which any test causes it
-    strays             tests that ran too, because their names are the same
+    tied               causes that may not be needed: the runner knows tests by
+                       name only and cannot leave them out
+    strays             tests that ran without being asked for
     left_out           tests that end the run when others are missing
     with, without      runs with the causes, and with one left out
     alone, after_all   runs of the test alone, and after all earlier tests
