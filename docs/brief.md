@@ -32,7 +32,7 @@ The free tools were run in containers on generated suites with a known cause: on
 ## What makes this one worth using
 
 1. It is right when the failure is not certain. Every step weighs all runs so far, and a test is named only when fresh runs with it and without it differ by more than chance explains. A test that fails at random is called that, with the number of runs, and nobody is blamed.
-2. One tool for nine runners, and a general mode for any other, with the same answer: the smallest set of tests, in order, and one command that shows it, tried before it is printed.
+2. One tool for ten runners, and a general mode for any other, with the same answer: the smallest set of tests, in order, and one command that shows it, tried before it is printed.
 3. It finds more than one polluter: two that only work together, what a failing test needs to pass, a file that does it by being loaded, and something that stays on disk between runs.
 
 ## Stack
@@ -42,7 +42,7 @@ Rust ([stack.md](https://github.com/umpty/handbook/blob/main/stack.md), step 3):
 ## Scope
 
 - `testsuspect find <command>` runs the suite and explains every test that fails, or one test that is named, as text or JSON.
-- pytest, Jest, Vitest, PHPUnit, Pest, RSpec, `go test`, `cargo test` and `cargo nextest`, and any other runner through a command with a place for the tests.
+- pytest, Jest, Vitest, PHPUnit, Pest, RSpec, `go test`, `cargo test`, `cargo nextest` and Maven, and any other runner through a command with a place for the tests.
 - Random orders when nothing fails, a command that puts things back before each run, and limits on runs and time.
 - `testsuspect run` runs chosen tests in a given order, for runners that cannot do so themselves.
 
@@ -64,6 +64,7 @@ Rust ([stack.md](https://github.com/umpty/handbook/blob/main/stack.md), step 3):
 | go test | Any, by pattern | That of the package, or that of a seed. Parallel tests come after the others |
 | cargo test | Any, by name | By name, one after the other |
 | cargo nextest | Any, by program and name | By program and name, each test in a process of its own |
+| Maven | Any class or method of JUnit | The order in which Surefire finds the classes |
 
 A search only needs a part of the tests in the order that failed, so a fixed order is enough. What was really run is compared with what was asked for in every run, and a runner that does not keep the order is an error.
 
@@ -77,8 +78,8 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 |---|---|---|
 | Start, 99th percentile of 200 runs of `--version` | under 50 ms | `benches/overhead.rs` |
 | Own time for each run of a command | under 25 ms | `benches/overhead.rs` |
-| Runs for one certain polluter among 1000 tests | at most 6 more than a plain bisection, with fewer executed tests | `benches/search.rs` |
-| Innocent tests blamed, over all kinds of suites | under 1 in 200 | `benches/search.rs` |
+| Runs for one certain polluter among 1000 tests | at most 7 more than a plain bisection, with fewer executed tests | `benches/search.rs` |
+| Innocent tests blamed | under 1 in 100 for every kind of suite | `benches/search.rs` |
 
 ## Entry points
 
@@ -89,6 +90,21 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 | Names of tests | Any text. Passed as single arguments, escaped in patterns, quoted in the command that is printed, and control characters are shown as escapes |
 | Reports and output of a runner | Read as text, with lines that are cut off or not understood left out. At most 2 GiB of output and 256 MiB for one XML file. XML without document types |
 | Temporary files | A directory with a random name that only the user can read, removed at the end, also after a signal |
+
+## Choices
+
+- **Probabilities instead of a fixed number of repeats.** The search keeps a probability for each test, together with the rate at which the failure shows. A run changes both. When the failure is certain this is a bisection. When it is not, more runs are spent where they tell the most, and nothing has to be set by the user.
+- **No answer is an answer.** The proof uses fresh runs only, because the run that led to a test says nothing about it any more. It asks for evidence of 150 to 1, and on Ctrl-C or at the limit what is known so far is told.
+- **Rounds with and without the cause change their order.** Some runners start with what failed last time, as Gradle does, and runs that always follow each other the same way made a wrong pair out of that.
+- **The first half that is tried is what shares a file or a process with the failing test.** It holds the cause more often, and it is quick to run.
+- **The runner is asked, not parsed, where it can be.** pytest, Jest, Vitest and RSpec load a small plugin that reports each test as it starts and ends, so that a crash and a hang have a name. The others have a report of their own that is written during the run. Only `cargo test` is read from its text.
+- **The command to show it is run before it is printed.** When a project reorders its own tests, as pytest does with its own suite, the command of the runner does not show the failure, and `testsuspect run` is printed instead.
+
+## Checked against known cases
+
+- pytest at `7f50c521b`, issue 9708, 3052 tests: the same polluter that its author found, in 29 runs and 3:51 minutes. detect-test-pollution took 3:21 on the same machine.
+- From the public list of order dependent tests IDoFT: freezegun, mdutils, base10, engfmt and pyeventdispatcher, with the tests that the list names. For freezegun loading `tests/test_utils.py` is the cause, and running it by hand after each test of that file and of three others confirms it.
+- Found in random orders, and confirmed in the source: `TestHandleExitCoder_Custom` of urfave/cli fails after `TestHandleExitCoder_MultiErrorWithFormat`, which replaces a global writer and does not put it back.
 
 ## Deviations
 

@@ -272,3 +272,30 @@ fn a_script_that_starts_the_runner_gets_the_options_after_the_dashes() {
     );
     assert_eq!(found.command()[..4], ["npm", "test", "--", "a.test.js"]);
 }
+
+#[test]
+fn names_that_mean_something_to_a_shell_or_a_terminal_are_harmless() {
+    let name = "it's\\n\\u001b[31mred $(touch pwned) `touch pwned` ^$.*|/";
+    let source = format!("test(\"{name}\", () => {{ globalThis.dirty = 1 }})\n");
+    let victim = "test('vic\\ntim', () => { expect(globalThis.dirty).toBeUndefined() })\n";
+    let Some(project) = project(&[("a.test.js", &(source + victim))]) else {
+        return;
+    };
+    let run = project.run(&["find", "--verbose", "node_modules/.bin/jest"]);
+    assert_eq!(run.code, Some(1), "{run:?}");
+    let is_bad = |c: char| c.is_control() && c != '\n';
+    assert!(!run.stdout.contains(is_bad), "{:?}", run.stdout);
+    assert!(!run.stderr.contains(is_bad), "{:?}", run.stderr);
+    assert!(
+        run.stdout
+            .starts_with("a.test.js > vic\\ntim fails after a.test.js > it's\\nred")
+    );
+    let command = run.stdout.split_once("show it    ").unwrap().1;
+    let output = std::process::Command::new("bash")
+        .current_dir(project.path(""))
+        .args(["-c", command])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!project.path("pwned").exists());
+}

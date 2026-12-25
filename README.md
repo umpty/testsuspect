@@ -23,12 +23,12 @@ testsuspect find pytest
 ```
 
 ```
-test_cart.py::test_total fails after test_prices.py::test_discount
+test_total.py::test_total fails after test_cart.py::test_discount
 
   with       failed in 3 of 3 runs
   without    failed in 0 of 5 runs
-  error      AssertionError: assert 80 == 100
-  show it    pytest test_prices.py::test_discount test_cart.py::test_total
+  error      assert 80 == 100
+  show it    pytest test_cart.py::test_discount test_total.py::test_total
 ```
 
 It runs the suite once as you do, and explains each test that fails: alone, then after fewer and fewer of the tests that ran before it. More examples:
@@ -69,21 +69,22 @@ A failure that shows in some runs only leads a plain bisection to a wrong test. 
 | Two together, 60 % | 84.3 % | 0.04 % | 15.6 % | 147 | 0 % | 0 % | 9 |
 | Any test of one file | 100 % | 0 % | 0 % | 21 | 0 % | 100 % | 13 |
 | A cleaner in between | 100 % | 0 % | 0 % | 19 | 100 % | 0 % | 13 |
-| Random, fails in RANDOM
+| Random, fails in 20 % | 90.2 % | 0.4 % | 9.3 % | 64 | 0 % | 3.7 % | 4 |
+| Random, fails in 50 % | 85.4 % | 0.5 % | 14 % | 21 | 0 % | 12.8 % | 4 |
 
-"No answer" also counts a random test that failed three times in a row alone, which is reported as failing by itself. When the failure is certain, fewer tests are executed than in a bisection, because the whole suite is not run a second time.
+Right is the cause, or that the test fails at random. "No answer" also counts a random test that failed alone three times in a row and is reported as failing by itself. One certain polluter takes 6 runs more than a bisection and 1150 instead of 2012 executed tests, because the whole suite is not run a second time. `cargo bench --bench search` measures this.
 
 ### Runners
 
 | Runner | Order that can be forced |
 |---|---|
-| pytest | Any |
-| Jest, Vitest 3 to 5 | Of files. Within a file it is the order of the file, or of its seed |
-| RSpec | Of files. Within a file it is the order of the file, or of its seed |
+| pytest 6.2 to 9 | Any |
+| Jest 26 to 30, Vitest 3 to 5 | Of files. Within a file it is the order of the file, or of its seed |
+| RSpec 3.13 | Of files. Within a file it is the order of the file, or of its seed |
 | PHPUnit 9 to 13, Pest 3 to 5 | None: the order of the suite, or of its seed |
 | go test | None: the order of the package, or of its seed |
 | cargo test, cargo nextest | None: by name |
-| Maven with JUnit | None: the order in which Surefire finds the classes |
+| Maven with JUnit 5 | None: the order in which Surefire finds the classes |
 
 Where the order cannot be forced, the search chooses which tests run and leaves the order as it was. That finds the cause of a failure that you saw, but cannot try an order that never ran. In `go test`, `cargo test` and Maven, only tests of the same package, program or module are looked at.
 

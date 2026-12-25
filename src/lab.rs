@@ -44,7 +44,7 @@ pub enum Stop {
     File { path: PathBuf, error: io::Error },
     #[error("the command given with --reset failed with {0}")]
     Reset(String),
-    #[error("{message}{}", tail(.output))]
+    #[error("{}{}", clean(.message), tail(.output))]
     Runner { message: String, output: String },
 }
 
@@ -55,6 +55,12 @@ impl Stop {
             output: String::new(),
         }
     }
+}
+
+/// Several lines without anything that could change the terminal.
+fn clean(message: &str) -> String {
+    let lines: Vec<String> = message.lines().map(printable).collect();
+    lines.join("\n")
 }
 
 fn tail(output: &str) -> String {

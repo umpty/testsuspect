@@ -13,7 +13,7 @@ use crate::hunt::Verdict;
 use crate::inspect::{Choice, Inspection, inspect, inspect_custom};
 use crate::lab::{Lab, Notice, Stop};
 use crate::process::{self, End, Failure, Interrupt};
-use crate::report::{self, plural};
+use crate::report::{self, plural, printable};
 use crate::runner::{Call, Custom, Kind, Order, Template, Workspace};
 use crate::status::Status;
 use crate::suite::{Outcome, Suite, Test};
@@ -315,7 +315,7 @@ fn run_find(find: &Find) -> Result<u8, Problem> {
     let interrupt = Interrupt::listen()?;
     let status = Status::start(!find.quiet && !find.verbose);
     let mut notify = |notice: Notice<'_>| match notice {
-        Notice::Begin { run, what } => status.show(format!("run {run}: {what}")),
+        Notice::Begin { run, what } => status.show(format!("run {run}: {}", printable(what))),
         Notice::End {
             run,
             what,
@@ -324,7 +324,8 @@ fn run_find(find: &Find) -> Result<u8, Problem> {
         } => {
             if find.verbose {
                 let elapsed = elapsed.as_secs_f64();
-                complain(&format!("run {run}, {elapsed:.1} s: {what}: {came}"));
+                let line = format!("run {run}, {elapsed:.1} s: {what}: {came}");
+                complain(&printable(&line));
             }
         }
         Notice::Note(note) => {
