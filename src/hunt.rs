@@ -17,7 +17,7 @@ pub(crate) use odds::number;
 use odds::{Belief, Covers, Rate, evidence};
 
 /// How much more likely than chance a difference has to be before it is reported.
-const PROVEN: f64 = 100.0;
+const PROVEN: f64 = 200.0;
 /// How much more likely chance has to be before a difference is given up.
 const DISPROVEN: f64 = 0.2;
 /// How often the effect has to show again before it is reported.
@@ -476,14 +476,28 @@ impl<'a, R: Runs> Hunt<'a, R> {
         if tests.len() == 1 {
             parts[0] = early;
         }
+        let mut round = 0;
         loop {
-            with.add(self.probe(&tests)?);
-            for (left_out, part) in parts.iter_mut().enumerate() {
-                if evidence(with, *part, certain) < PROVEN {
+            // Every other round goes backwards. A result can depend on the run before it,
+            // and runs that always follow each other the same way would hide that.
+            round += 1;
+            if round % 2 == 1 {
+                with.add(self.probe(&tests)?);
+            }
+            for step in 0..parts.len() {
+                let left_out = if round % 2 == 1 {
+                    step
+                } else {
+                    parts.len() - 1 - step
+                };
+                if evidence(with, parts[left_out], certain) < PROVEN {
                     let mut others = tests.clone();
                     others.remove(left_out);
-                    part.add(self.probe(&others)?);
+                    parts[left_out].add(self.probe(&others)?);
                 }
+            }
+            if round % 2 == 0 {
+                with.add(self.probe(&tests)?);
             }
             if tests.len() == 1
                 && let Some(after) = self.remains(early)?

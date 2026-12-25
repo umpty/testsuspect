@@ -41,12 +41,12 @@ const FIND_HELP: &str = "\
 The command is the one that you run the suite with. It is run as it is, to
 see which tests fail, and then again and again with fewer tests, one after
 the other. testsuspect knows pytest, Jest, Vitest, PHPUnit, Pest, RSpec,
-go test, cargo test and cargo nextest. A test is only blamed when runs with
-it and without it differ by more than chance explains.
+go test, cargo test, cargo nextest and Maven. A test is only blamed when runs
+with it and without it differ by more than chance explains.
 
 Any other runner works with --tests, --test and a place for the tests in the
 command:
-  {}       every test as an argument of its own
+  {}       every test as an argument of its own, also in --only={}
   '{,}'    all tests in one argument, with a comma or another sign between
   {file}   the path of a file with one test per line
   {junit}  the path to write the results to, as JUnit XML. Without it and

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Part {
     Text(String),
+    /// The word is repeated for every test, with the test here.
+    Each,
     /// All tests in one word, with this character between them.
     Joined(char),
     /// The path of a file with one test per line.
@@ -27,7 +29,7 @@ pub struct NoPlace;
 impl Template {
     pub fn parse(words: &[String]) -> Result<Self, NoPlace> {
         let words: Vec<Vec<Part>> = words.iter().map(|word| split(word)).collect();
-        let is_place = |part: &Part| matches!(part, Part::Joined(_) | Part::List);
+        let is_place = |part: &Part| matches!(part, Part::Each | Part::Joined(_) | Part::List);
         if words.iter().flatten().any(is_place) {
             Ok(Self(words))
         } else {
@@ -43,22 +45,21 @@ impl Template {
     pub fn fill(&self, tests: &[&str], list: &str, report: &str) -> Vec<String> {
         let mut words = Vec::new();
         for parts in &self.0 {
-            if parts[..] == [Part::Joined('\0')] {
-                words.extend(tests.iter().map(ToString::to_string));
-                continue;
+            let fill = |tests: &[&str]| -> String {
+                let parts = parts.iter().map(|part| match part {
+                    Part::Text(text) => text.clone(),
+                    Part::Each => tests.concat(),
+                    Part::Joined(between) => tests.join(&between.to_string()),
+                    Part::List => list.to_owned(),
+                    Part::Report => report.to_owned(),
+                });
+                parts.collect()
+            };
+            if parts.contains(&Part::Each) {
+                words.extend(tests.iter().map(|test| fill(&[test])));
+            } else {
+                words.push(fill(tests));
             }
-            words.push(
-                parts
-                    .iter()
-                    .map(|part| match part {
-                        Part::Text(text) => text.clone(),
-                        Part::Joined('\0') => tests.join(" "),
-                        Part::Joined(between) => tests.join(&between.to_string()),
-                        Part::List => list.to_owned(),
-                        Part::Report => report.to_owned(),
-                    })
-                    .collect(),
-            );
         }
         words
     }
@@ -86,7 +87,7 @@ fn split(word: &str) -> Vec<Part> {
             let part = match (inside, characters.next(), characters.next()) {
                 ("file", ..) => Part::List,
                 ("junit", ..) => Part::Report,
-                ("", ..) => Part::Joined('\0'),
+                ("", ..) => Part::Each,
                 (_, Some(between), None) if !between.is_alphanumeric() => Part::Joined(between),
                 _ => return None,
             };

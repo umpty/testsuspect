@@ -481,3 +481,25 @@ fn a_test_that_only_passes_in_the_usual_order_gets_the_test_it_needs() {
         ["test_z.py::test_needs passed: caused, test_a.py::test_a"]
     );
 }
+
+#[test]
+fn a_named_test_is_also_tried_after_later_ones() {
+    let Some(project) = project(&[
+        (
+            "test_a.py",
+            "import state\ndef test_first(): pass\ndef test_victim(): assert not state.dirty\ndef test_c(): pass\n",
+        ),
+        ("test_b.py", &many(5)),
+        (
+            "test_z.py",
+            "import state\ndef test_z(): state.dirty.add('z')\ndef test_n(): pass\n",
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["--test", "victim", "pytest"]);
+    assert_eq!(
+        found.lines(),
+        ["test_a.py::test_victim failed: caused, test_z.py::test_z"]
+    );
+}

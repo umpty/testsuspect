@@ -279,3 +279,18 @@ fn verbose_tells_about_every_run() {
         run.stderr
     );
 }
+
+#[test]
+fn a_word_is_repeated_for_every_test() {
+    let project = project();
+    let strip = "for word do shift; set -- \"$@\" \"${word#--only=}\"; done; . ./runner";
+    let run = project.run(&[&FIND[..], &["sh", "-c", strip, "x", "--only={}"]].concat());
+    assert!(
+        run.stdout.starts_with("t/victim fails after t/b\n"),
+        "{run:?}"
+    );
+    assert!(
+        run.stdout.contains("x --only=t/b --only=t/victim\n"),
+        "{run:?}"
+    );
+}

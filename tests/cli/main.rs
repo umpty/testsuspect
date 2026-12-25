@@ -5,6 +5,7 @@ mod go;
 mod help;
 mod interrupt;
 mod javascript;
+mod maven;
 mod nextest;
 mod php;
 mod pytest;

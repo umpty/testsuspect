@@ -6,12 +6,15 @@ mod custom;
 mod go;
 mod jest;
 pub(crate) mod junit;
+mod maven;
 mod nextest;
 mod pattern;
 mod phpunit;
 mod pytest;
 mod report;
 mod rspec;
+#[cfg(test)]
+mod tests;
 mod vitest;
 mod words;
 
@@ -137,6 +140,7 @@ pub enum Kind {
     Go,
     Cargo,
     Nextest,
+    Maven,
 }
 
 impl Kind {
@@ -151,6 +155,7 @@ impl Kind {
             Self::Go => "go test",
             Self::Cargo => "cargo test",
             Self::Nextest => "cargo nextest",
+            Self::Maven => "Maven",
         }
     }
 
@@ -171,6 +176,7 @@ impl Kind {
                 "phpunit" => Self::Phpunit,
                 "pest" => Self::Pest,
                 "rspec" => Self::Rspec,
+                "mvn" | "mvnw" | "mvnd" => Self::Maven,
                 "go" if stems.get(place + 1) == Some(&"test") => {
                     return Some((Self::Go, place + 1));
                 }
@@ -209,6 +215,7 @@ impl Kind {
             Self::Go => Box::new(go::Go::new(words, last)),
             Self::Cargo => Box::new(cargo::Cargo::new(words, last)),
             Self::Nextest => Box::new(nextest::Nextest::new(words, last)),
+            Self::Maven => Box::new(maven::Maven::new(words)),
         }
     }
 }

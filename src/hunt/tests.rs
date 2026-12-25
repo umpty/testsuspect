@@ -220,3 +220,15 @@ fn evidence_grows_with_the_runs() {
     assert!(evidence(count(5, 10), count(5, 10), 0.0) <= DISPROVEN);
     assert!(evidence(count(0, 0), count(0, 0), 0.5) <= 1.0);
 }
+
+#[test]
+fn an_effect_of_the_run_before_is_not_taken_for_a_second_cause() {
+    // Some runners start with what failed last time, and then the cause comes too late.
+    let mut has_failed = false;
+    let verdict = hunt(4, 200, |before| {
+        has_failed = !has_failed && before.contains(&2);
+        seen(has_failed)
+    });
+    let causes = causes(&verdict.unwrap()).map(<[usize]>::to_vec);
+    assert!(causes.is_none_or(|causes| causes == [2]), "a wrong cause");
+}

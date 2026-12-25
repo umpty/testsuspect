@@ -14,7 +14,7 @@ Options:
                        order
   -r, --runner <NAME>  The runner that the command starts, when the command does
                        not tell [possible values: pytest, jest, vitest, phpunit,
-                       pest, rspec, go, cargo, nextest]
+                       pest, rspec, go, cargo, nextest, maven]
   -h, --help           Print help
 
 For Jest, Vitest and pytest, which cannot be told an order of files or tests by

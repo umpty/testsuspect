@@ -72,6 +72,14 @@ pub fn inspect(
             finding = explain(lab, runner, &usual, usually, &known, choice)?;
             runner.learn(&log);
         }
+        let is_fine = finding.outcome == Outcome::Passed;
+        if is_fine
+            && matches!(finding.verdict, Verdict::Always(_))
+            && let Some(log) = after_all(lab, runner, &log, &subject)?
+            && let Some(last) = log.entries.last()
+        {
+            finding = explain(lab, runner, &log, last, &known, choice)?;
+        }
         finding.runs = lab.runs() - runs;
         known.extend(finding.causes.iter().cloned());
         found(&finding, log.is_parallel);
@@ -79,6 +87,55 @@ pub fn inspect(
     }
     inspection.runs = lab.runs();
     Ok(inspection)
+}
+
+/// Runs a test that passes alone and in the usual order after all others, also after
+/// those that come later. Returns that order when the test fails in it.
+fn after_all(
+    lab: &mut Lab<'_>,
+    runner: &dyn Runner,
+    log: &Log,
+    subject: &Entry,
+) -> Result<Option<Log>, Stop> {
+    let place = |entry: &Entry| entry.test == subject.test;
+    let mut entries = log.entries.clone();
+    by_file(&mut entries);
+    let Some(own) = entries.iter().position(place) else {
+        return Ok(None);
+    };
+    let late = entries.split_off(own + 1);
+    let is_near = |entry: &Entry| entry.test.file == subject.test.file;
+    let is_possible = |entry: &Entry| match runner.order() {
+        Order::Tests => true,
+        Order::Files => !is_near(entry),
+        Order::Fixed => false,
+    };
+    let late: Vec<Entry> = late.into_iter().filter(is_possible).collect();
+    if late.is_empty() {
+        return Ok(None);
+    }
+    let first = entries.iter().position(is_near).unwrap_or(own);
+    let near = entries.split_off(first);
+    entries.extend(late);
+    entries.extend(near);
+    let suite = Suite::new(log);
+    let tests: Vec<&Test> = entries.iter().map(|entry| &entry.test).collect();
+    let call = runner.only(&lab.workspace, &suite, &tests);
+    let what = format!("{} after all others", subject.test);
+    let ran = run(lab, runner, &call, &what, |log| {
+        came(log.find(&subject.test).and_then(|entry| entry.outcome)).to_owned()
+    })?;
+    let last = ran
+        .find(&subject.test)
+        .filter(|entry| fails(entry))
+        .cloned();
+    Ok(last.map(|last| {
+        entries.pop();
+        entries.push(last);
+        let mut log = Log::default();
+        log.entries = entries;
+        log
+    }))
 }
 
 fn fails(entry: &Entry) -> bool {
@@ -152,6 +209,11 @@ fn run(
         }
     }
     log.settle(unfinished(&ran));
+    let is_hung = |entry: &Entry| entry.outcome == Some(Outcome::Hung);
+    if ran.end == End::Stalled && !log.entries.iter().any(is_hung) {
+        let problem = "the run hung, and the runner did not tell in which test";
+        log.problems.push(problem.into());
+    }
     lab.report(what, &came(&log), &ran);
     Ok(log)
 }
