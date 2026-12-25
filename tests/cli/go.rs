@@ -100,6 +100,8 @@ fn go_explains_crashes_hangs_and_parallel_tests() {
         // The first run also builds, without a sign of progress.
         project.find(&["go", "test", "-run=TestA$", "."]);
         project.set(name, "1");
+        // With more, Go now and then changes the order of parallel tests.
+        project.set("GOMAXPROCS", "1");
         let found = project.find(&["--timeout", "8", "--test", test, "go", "test", "."]);
         assert_eq!(
             found.lines(),

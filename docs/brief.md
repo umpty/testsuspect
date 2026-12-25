@@ -66,7 +66,7 @@ Rust ([stack.md](https://github.com/umpty/handbook/blob/main/stack.md), step 3):
 | cargo nextest | Any, by program and name | By program and name, each test in a process of its own |
 | Maven | Any class or method of JUnit | The order in which Surefire finds the classes |
 
-A search only needs a part of the tests in the order that failed, so a fixed order is enough. What was really run is compared with what was asked for in every run, and a runner that does not keep the order is an error.
+A search only needs a part of the tests in the order that failed, so a fixed order is enough. What was really run is compared with what was asked for in every run, and a run in another order is done again. When three runs in a row do not keep the order, that is an error.
 
 ## Updates
 

@@ -734,6 +734,35 @@ fn a_run_in_another_order_than_asked_for_is_an_error() {
 }
 
 #[test]
+fn a_run_that_changes_the_order_once_is_done_again() {
+    let Some(project) = project(&[
+        (
+            "test_a.py",
+            "import state\ndef test_a(): state.dirty.add(1)\ndef test_n(): pass\n",
+        ),
+        (
+            "test_z.py",
+            "import state\ndef test_z(): assert not state.dirty\n",
+        ),
+        (
+            "conftest.py",
+            "import os, pytest\n@pytest.hookimpl(hookwrapper=True)\n\
+             def pytest_collection_modifyitems(items):\n    yield\n    \
+             if 'TESTSUSPECT_TESTS' in os.environ and len(items) > 1 and not os.path.exists('changed'):\n        \
+             open('changed', 'w').close()\n        items.reverse()\n",
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["pytest"]);
+    assert!(project.path("changed").exists());
+    assert_eq!(
+        found.lines(),
+        ["test_z.py::test_z failed: caused, test_a.py::test_a"]
+    );
+}
+
+#[test]
 fn an_uncertain_answer_names_no_test_and_keeps_to_the_limit() {
     let Some(project) = project(&[
         ("test_a.py", &many(60)),
