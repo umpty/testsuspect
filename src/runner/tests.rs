@@ -220,3 +220,67 @@ fn patterns_escape_every_sign() {
     assert_eq!(pattern::any_of(&["a".into()]), "^a$");
     assert_eq!(pattern::any_of(&["a".into(), "b".into()]), "^(a|b)$");
 }
+
+const GO: &str = r#"{"ImportPath":"x.com/g","Action":"build-output","Output":"note\n"}
+{"Action":"output","Package":"x.com/g","Output":"-test.shuffle 7\n"}
+{"Action":"run","Package":"x.com/g","Test":"TestLate"}
+{"Action":"pause","Package":"x.com/g","Test":"TestLate"}
+{"Action":"run","Package":"x.com/g","Test":"TestB"}
+{"Action":"run","Package":"x.com/g","Test":"TestB/part"}
+{"Action":"output","Package":"x.com/g","Test":"TestB/part","Output":"=== RUN   TestB/part\n"}
+{"Action":"output","Package":"x.com/g","Test":"TestB/part","Output":"    b_test.go:8: dirty\n"}
+{"Action":"fail","Package":"x.com/g","Test":"TestB/part"}
+{"Action":"fail","Package":"x.com/g","Test":"TestB"}
+{"Action":"run","Package":"x.com/g","Test":"TestSkip"}
+{"Action":"skip","Package":"x.com/g","Test":"TestSkip"}
+not json
+{"Action":"cont","Package":"x.com/g","Test":"TestLate"}
+{"Action":"pass","Package":"x.com/g","Test":"TestLate"}
+{"Action":"run","Package":"x.com/other","Test":"TestEnds"}
+"#;
+
+#[test]
+fn reads_go_and_repeats_its_order() {
+    let mut go = runner("go test -v -run Test -timeout 60s -race ./... -args -x");
+    let log = read(&*go, "", GO);
+    assert_eq!(
+        lines(&log),
+        [
+            "x.com/g TestB: Failed",
+            "x.com/g TestLate: Passed",
+            "x.com/other TestEnds: Crashed"
+        ]
+    );
+    assert_eq!(
+        log.entries[0].message.as_deref(),
+        Some("b_test.go:8: dirty")
+    );
+    assert_eq!(log.problems, ["note\n"]);
+    assert!(
+        go.readable(GO.into())
+            .starts_with("note\n-test.shuffle 7\n")
+    );
+    let named = go.parse("x.com/g TestB");
+    assert_eq!(named, log.entries[0].test);
+    assert!(!go.reaches(&log.entries[0].test, &log.entries[2].test));
+
+    let directory = TempDir::new().unwrap();
+    let workspace = Workspace::new(directory.path(), false);
+    let whole = go.whole(&workspace, Some(3)).words.join(" ");
+    assert_eq!(
+        whole,
+        "go test -run=Test -timeout=60s -race -json -shuffle=3 -count=1 ./... -args -x"
+    );
+    go.learn(&log);
+    let suite = Suite::new(&log);
+    let tests = [&suite.tests[0], &suite.tests[1]];
+    let end = "-count=1 -shuffle=7 -run=^(TestB|TestLate)$ x.com/g -args -x";
+    assert_eq!(
+        go.plain(&suite, &tests).unwrap().join(" "),
+        format!("go test -timeout=60s -race {end}")
+    );
+    assert_eq!(
+        go.only(&workspace, &suite, &tests).words.join(" "),
+        format!("go test -timeout=60s -race -json -parallel=1 {end}")
+    );
+}
