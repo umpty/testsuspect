@@ -27,6 +27,10 @@ proptest = "1.12.0"
 name = "search"
 harness = false
 
+[[bench]]
+name = "overhead"
+harness = false
+
 [lints.rust]
 unsafe_code = "deny"
 non_ascii_idents = "warn"

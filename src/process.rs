@@ -168,7 +168,7 @@ fn supervise(
             error,
         })?;
     let mut group = Group::new(child);
-    let (mut last, mut quiet, mut look) = (begun, Duration::ZERO, SHORTEST_LOOK);
+    let (mut last, mut quiet) = (begun, Duration::ZERO);
     loop {
         if let Some(status) = group.child.try_wait().map_err(Failure::Wait)? {
             let elapsed = begun.elapsed();
@@ -199,8 +199,8 @@ fn supervise(
                 left_behind: false,
             });
         }
-        sleep(look);
-        look = (look * 2).min(LONGEST_LOOK);
+        // The end is noticed late by a twentieth of the time that the command took.
+        sleep((begun.elapsed() / 20).clamp(SHORTEST_LOOK, LONGEST_LOOK));
     }
 }
 

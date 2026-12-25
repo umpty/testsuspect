@@ -17,7 +17,7 @@ pub(crate) use odds::number;
 use odds::{Belief, Covers, Rate, evidence};
 
 /// How much more likely than chance a difference has to be before it is reported.
-const PROVEN: f64 = 200.0;
+const PROVEN: f64 = 150.0;
 /// How much more likely chance has to be before a difference is given up.
 const DISPROVEN: f64 = 0.2;
 /// How often the effect has to show again before it is reported.
