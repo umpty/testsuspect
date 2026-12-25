@@ -102,7 +102,7 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 
 ## Checked against known cases
 
-- pytest at `7f50c521b`, issue 9708, 3052 tests: the same polluter that its author found, in 29 runs and 3:51 minutes. detect-test-pollution took 3:21 on the same machine.
+- pytest at `7f50c521b`, issue 9708, 3052 tests: the same polluter that its author found. It is slower than detect-test-pollution there, 4:12 and 3:51 minutes in two runs against 2:28 and 3:21, because it first runs the suite of the user in its own order, where the test passes, and then again with the test last.
 - From the public list of order dependent tests IDoFT: freezegun, mdutils, base10, engfmt and pyeventdispatcher, with the tests that the list names. For freezegun loading `tests/test_utils.py` is the cause, and running it by hand after each test of that file and of three others confirms it.
 - Found in random orders, and confirmed in the source: `TestHandleExitCoder_Custom` of urfave/cli fails after `TestHandleExitCoder_MultiErrorWithFormat`, which replaces a global writer and does not put it back.
 

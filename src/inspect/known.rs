@@ -362,6 +362,9 @@ fn before(
     log: &Log,
     subject: &Entry,
 ) -> Result<Vec<Entry>, Stop> {
+    if log.is_parallel && runner.order() != Order::Fixed && fails(subject) {
+        return Ok(beside(log, subject));
+    }
     let mut entries = log.entries.clone();
     match runner.order() {
         Order::Fixed => {
@@ -388,6 +391,21 @@ fn before(
         .unwrap_or(entries.len());
     entries.truncate(end);
     Ok(entries)
+}
+
+/// The tests that a parallel run can have run before the end of the subject, with those
+/// of its file last. One that started later counts, unless it had to wait for the subject.
+fn beside(log: &Log, subject: &Entry) -> Vec<Entry> {
+    let mut is_later = false;
+    let mut entries = log.entries.clone();
+    entries.retain(|entry| {
+        let is_subject = entry.test == subject.test;
+        is_later |= is_subject;
+        !(is_subject || is_later && entry.worker == subject.worker)
+    });
+    by_file(&mut entries);
+    entries.sort_by_key(|entry| entry.test.file == subject.test.file);
+    entries
 }
 
 /// Tests that shared a file or a process with the subject are together as likely as

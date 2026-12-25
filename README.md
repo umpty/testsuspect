@@ -48,7 +48,7 @@ testsuspect find --json --max-runs 100 vendor/bin/phpunit
 |---|---|
 | fails after another test | That test changes something. Without it the failure is gone |
 | fails after these 2 tests together | Neither is enough alone |
-| fails after any test of a file | The file does it when it is loaded, or in its set-up |
+| fails after any test of a file | Loading the file does it, or its set-up, or each of its tests |
 | passes only after another test | The test needs what the other leaves behind |
 | fails by itself | No other test is needed |
 | fails at random | It fails in some runs, also alone. The numbers are there, and nobody is blamed |
