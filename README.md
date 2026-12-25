@@ -4,8 +4,6 @@
 
 Finds which test makes another test fail, and tells a real order dependency from plain randomness.
 
-Not released yet.
-
 ## Install and update
 
 ```sh
