@@ -5,6 +5,7 @@ use std::time::SystemTime;
 
 use super::words::without_values;
 use super::{Call, Order, Runner, Workspace, junit};
+use crate::process::Signs;
 use crate::suite::{Log, Suite, Test};
 
 const REPORTS: &str = "surefire-reports";
@@ -22,9 +23,9 @@ const MODULE: char = ':';
 
 impl Maven {
     pub(super) fn new(words: &[String]) -> Self {
-        let mut words = words.to_vec();
-        words.retain(|word| !word.starts_with("-Dtest="));
-        Self { words }
+        Self {
+            words: words.to_vec(),
+        }
     }
 
     fn chosen(&self, suite: &Suite, tests: &[&Test]) -> Vec<String> {
@@ -43,6 +44,7 @@ impl Maven {
             .collect();
         let module = tests.first().map_or("", |test| split(&test.file).0);
         let mut words = self.words.clone();
+        words.retain(|word| !word.starts_with("-Dtest="));
         if !module.is_empty() {
             words = without_values(&words, &["-pl", "--projects"]);
             words.extend(["-pl".into(), module.to_owned(), "-am".into()]);
@@ -78,6 +80,17 @@ impl Runner for Maven {
 
     fn plain(&self, suite: &Suite, tests: &[&Test]) -> Option<Vec<String>> {
         Some(self.chosen(suite, tests))
+    }
+
+    fn reporting(&self, _workspace: &Workspace, words: &[String]) -> Call {
+        Call {
+            words: words.to_vec(),
+            ..Call::default()
+        }
+    }
+
+    fn signs(&self) -> Signs {
+        Signs::Output(&["Running ", "Tests run:"])
     }
 
     /// Only tests of the same module share a run.

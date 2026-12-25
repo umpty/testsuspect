@@ -116,9 +116,11 @@ impl Rate {
 }
 
 /// What a run says about where the cause is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Covers {
     Cause,
+    /// Only this share of the place.
+    Part(f64),
     /// All of a set that showed the effect before, so it has the cause wherever
     /// that is.
     Reference,
@@ -164,6 +166,7 @@ impl Belief {
             match covers(place) {
                 Covers::Nothing => masses.iter_mut().for_each(|mass| *mass *= odds(0.0)),
                 Covers::Cause => weigh(masses, odds),
+                Covers::Part(share) => weigh(masses, |rate| odds(rate * share)),
                 Covers::Reference => {
                     is_reference = true;
                     weigh(masses, odds);

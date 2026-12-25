@@ -26,6 +26,7 @@ Exit codes:
   0    no test fails, or the named test passes alone too
   1    a failing test was explained
   2    wrong usage
-  3    a run or the search could not finish, or the cause is not certain
+  3    a run or the search could not finish, the runner failed and none of its
+       tests did, or the cause is not certain
   130  stopped by Ctrl-C
   143  stopped by a termination signal

@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::cargo::first_error;
 use super::words::{without_flags, without_values};
 use super::{Call, Order, Runner, Workspace};
+use crate::process::Signs;
 use crate::suite::{Log, Outcome, Suite, Test};
 
 /// Options that are followed by a value and stay.
@@ -134,6 +135,14 @@ impl Runner for Nextest {
 
     fn plain(&self, _suite: &Suite, tests: &[&Test]) -> Option<Vec<String>> {
         Some(self.chosen(tests))
+    }
+
+    fn reporting(&self, _workspace: &Workspace, words: &[String]) -> Call {
+        Self::call(words.to_vec())
+    }
+
+    fn signs(&self) -> Signs {
+        Signs::Output(&[r#""type":"test""#])
     }
 
     fn read(&self, workspace: &Workspace) -> io::Result<Log> {

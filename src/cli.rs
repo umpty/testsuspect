@@ -12,7 +12,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use crate::hunt::Verdict;
 use crate::inspect::{Choice, Inspection, inspect, inspect_custom};
 use crate::lab::{Lab, Notice, Stop};
-use crate::process::{self, End, Failure, Interrupt};
+use crate::process::{self, End, Failure, Interrupt, Signs};
 use crate::report::{self, plural, printable};
 use crate::runner::{Call, Custom, Kind, Order, Template, Workspace};
 use crate::status::Status;
@@ -33,7 +33,8 @@ Exit codes:
   0    no test fails, or the named test passes alone too
   1    a failing test was explained
   2    wrong usage
-  3    a run or the search could not finish, or the cause is not certain
+  3    a run or the search could not finish, the runner failed and none of its
+       tests did, or the cause is not certain
   130  stopped by Ctrl-C
   143  stopped by a termination signal";
 
@@ -55,14 +56,19 @@ command:
 With --json the document has:
   runner, tests, runs  the runner, and how many tests and runs there were
   seed                 the --shuffle order that failed, or null
+  reset                whether --reset was given
   findings             one object for each test that was explained:
     test, outcome      its name, and how it ended in the suite: passed, failed,
                        hung or crashed. The counts below are about this outcome
     message            the message of the failure, or null
-    verdict            caused, always, random, remains, unseen or unsure
-    causes             the tests that together cause it, in order
+    verdict            caused, always, random, remains, unseen or unsure. Without
+                       --reset, always can also mean that something stays behind
+    causes             the tests that together cause it, in order. Empty for
+                       every verdict but caused
     files              files of which any test causes it
-    strays             tests that ran too, because their names are the same
+    tied               causes that may not be needed: the runner knows tests by
+                       name only and cannot leave them out
+    strays             tests that ran without being asked for
     left_out           tests that end the run when others are missing
     with, without      runs with the causes, and with one left out
     alone, after_all   runs of the test alone, and after all earlier tests
@@ -132,13 +138,15 @@ struct Find {
         conflicts_with = "test"
     )]
     shuffle: u32,
-    /// Run this shell command before every run, to put back what tests leave behind
+    /// Run this shell command before every run, to put back what tests leave behind.
+    /// What it starts in the background is ended before the run
     #[arg(long, value_name = "COMMAND")]
     reset: Option<String>,
-    /// Stop after this many runs for one test
+    /// Stop after this many runs for one test, besides those of the whole suite
     #[arg(long, value_name = "NUMBER", default_value_t = 200, value_parser = clap::value_parser!(u32).range(10..))]
     max_runs: u32,
-    /// Take a run for hung after this many seconds without any output or result
+    /// Take a run for hung after this many seconds without output, or without a test
+    /// that starts or ends. With --tests also after ten times as long altogether
     #[arg(long, value_name = "SECONDS", default_value_t = 300, value_parser = clap::value_parser!(u64).range(1..))]
     timeout: u64,
     /// For any other runner: a file with one test per line, in the order of the
@@ -344,10 +352,10 @@ fn run_find(find: &Find) -> Result<u8, Problem> {
                 "{subject} is not in the list of tests"
             )));
         }
-        let mut lab = lab(find, false, &interrupt, &mut notify)?;
+        let mut lab = lab(find, false, Signs::Unknown, &interrupt, &mut notify)?;
         let inspection = inspect_custom(&mut lab, &custom, subject, find.max_runs)?;
         for finding in inspection.findings.iter().filter(|_| !find.json) {
-            status.write(|| report::text(&mut io::stdout().lock(), finding, false))?;
+            status.write(|| report::text(&mut io::stdout().lock(), finding, inspection.setting))?;
         }
         inspection
     } else {
@@ -365,17 +373,23 @@ fn run_find(find: &Find) -> Result<u8, Problem> {
                 kind.name()
             )));
         }
-        let mut lab = lab(find, runner.joins_output(), &interrupt, &mut notify)?;
+        let mut lab = lab(
+            find,
+            runner.joins_output(),
+            runner.signs(),
+            &interrupt,
+            &mut notify,
+        )?;
         let mut written = Ok(());
         let mut is_first = true;
-        let inspection = inspect(&mut lab, &mut *runner, &choice, |finding, is_parallel| {
+        let inspection = inspect(&mut lab, &mut *runner, &choice, |finding, setting| {
             if !find.json {
                 written = status.write(|| {
                     let mut out = io::stdout().lock();
                     if !std::mem::take(&mut is_first) {
                         writeln!(out)?;
                     }
-                    report::text(&mut out, finding, is_parallel)
+                    report::text(&mut out, finding, setting)
                 });
             }
             written.is_ok()
@@ -409,11 +423,19 @@ fn again(find: &Find) -> (Vec<String>, Vec<String>) {
 fn lab<'a>(
     find: &Find,
     joins_output: bool,
+    signs: Signs,
     interrupt: &'a Interrupt,
     notify: &'a mut dyn FnMut(Notice<'_>),
 ) -> Result<Lab<'a>, Stop> {
     let limit = Duration::from_secs(find.timeout);
-    Lab::new(joins_output, limit, find.reset.clone(), interrupt, notify)
+    Lab::new(
+        joins_output,
+        signs,
+        limit,
+        find.reset.clone(),
+        interrupt,
+        notify,
+    )
 }
 
 fn custom(find: &Find, tests: &PathBuf) -> Result<Custom, Problem> {

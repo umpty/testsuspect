@@ -20,6 +20,7 @@ function sequencer(Base) {
 
 export default class TestsuspectReporter {
   onInit(vitest) {
+    this.vitest = vitest
     const { sequence, fileParallelism, maxWorkers } = vitest.config
     if (tests) sequence.sequencer = sequencer(sequence.sequencer)
     const shuffle = sequence.shuffle?.tests ?? sequence.shuffle
@@ -29,6 +30,10 @@ export default class TestsuspectReporter {
       version: vitest.version,
       parallel: fileParallelism && maxWorkers !== 1,
     })
+  }
+
+  onTestRunStart() {
+    write({ event: 'paths', paths: this.vitest.filenamePattern ?? [] })
   }
 
   id(test) {

@@ -20,7 +20,10 @@ pub struct Finding {
     pub causes: Vec<String>,
     /// The files of which any test is enough.
     pub files: Vec<String>,
-    /// Tests that ran as well, because the runner cannot tell them apart by name.
+    /// Those of the causes that ran because the runner does not tell them apart from
+    /// others by name. Whether they are needed is not known.
+    pub tied: Vec<String>,
+    /// Tests that ran without being asked for. No cause is named then.
     pub strays: Vec<String>,
     /// Tests that could not be examined, because they end the run without the others.
     pub left_out: Vec<String>,
@@ -31,6 +34,15 @@ pub struct Finding {
     pub runs: u32,
 }
 
+/// How the runs went that a finding rests on.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Setting {
+    /// Whether the suite ran tests at the same time.
+    pub is_parallel: bool,
+    /// Whether everything was put back before each run.
+    pub has_reset: bool,
+}
+
 /// What came out of all of it.
 #[derive(Debug, Clone, Default)]
 pub struct Inspection {
@@ -38,8 +50,7 @@ pub struct Inspection {
     pub tests: usize,
     pub runs: u32,
     pub findings: Vec<Finding>,
-    /// Whether the suite ran tests at the same time.
-    pub is_parallel: bool,
+    pub setting: Setting,
     /// The seed of the shuffled run that failed.
     pub seed: Option<u32>,
 }

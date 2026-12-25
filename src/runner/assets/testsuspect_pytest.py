@@ -4,6 +4,7 @@ import random
 
 REPORT = os.environ.get("TESTSUSPECT_REPORT")
 TESTS = os.environ.get("TESTSUSPECT_TESTS")
+PART = TESTS or os.environ.get("TESTSUSPECT_PART")
 SHUFFLE = os.environ.get("TESTSUSPECT_SHUFFLE")
 SEED = os.environ.get("TESTSUSPECT_SEED")
 WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
@@ -40,13 +41,17 @@ def trylast(hook):
 
 @tryfirst
 def pytest_load_initial_conftests(early_config):
-    if TESTS and hasattr(early_config.known_args_namespace, "cov_source"):
+    if PART and hasattr(early_config.known_args_namespace, "cov_source"):
         early_config.known_args_namespace.cov_source = []
 
 
 @tryfirst
 def pytest_cmdline_main(config):
     option = config.option
+    if PART:
+        for name in ("xmlpath", "htmlpath"):
+            if hasattr(option, name):
+                setattr(option, name, None)
     if TESTS or SHUFFLE:
         for name, value in (
             ("numprocesses", 0),
@@ -78,6 +83,7 @@ def pytest_configure(config):
         event="info",
         seed=str(seed) if isinstance(seed, int) else None,
         paths=[path for path in map(str, config.args) if path in given],
+        root=os.path.relpath(str(config.rootdir)),
         parallel=not reports_here or bool(getattr(config.option, "numprocesses", None)),
     )
     if TESTS:

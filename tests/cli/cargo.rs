@@ -32,7 +32,8 @@ mod tests {
     #[test]
     fn f_crashes() {
         if DIRTY.load(SeqCst) && std::env::var("CRASH").is_ok() {
-            std::process::abort();
+            let id = std::process::id().to_string();
+            std::process::Command::new("kill").args(["-9", &id]).status().unwrap();
         }
     }
 }
@@ -124,4 +125,22 @@ fn a_project_that_does_not_build_is_an_error() {
     let run = project.run(&["find", "cargo", "test"]);
     assert_eq!(run.code, Some(3));
     assert!(run.stderr.contains("tests/whole.rs:1"), "{}", run.stderr);
+}
+
+#[test]
+fn a_failure_outside_of_the_tests_that_are_read_is_an_error() {
+    let project = Project::new(&[
+        ("Cargo.toml", MANIFEST),
+        (
+            "src/lib.rs",
+            "/// ```\n/// assert!(false);\n/// ```\npub fn a() {}\n#[test]\nfn b() {}\n",
+        ),
+    ]);
+    let run = project.run(&["find", "cargo", "test"]);
+    assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""));
+    assert!(
+        run.stderr
+            .contains("exit code 101, but none of its 1 test did"),
+        "{run:?}"
+    );
 }

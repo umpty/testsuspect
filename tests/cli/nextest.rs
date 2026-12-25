@@ -60,6 +60,12 @@ fn nextest_shows_a_polluter_outside_of_the_process() {
             "binary_id(=suite::whole) & test(=b_writes) | binary_id(=suite::whole) & test(=c_victim)"
         ]
     );
+    std::fs::remove_file(project.path("left")).ok();
+    let run = project.run(&["find", "cargo", "nextest", "run", "-j1"]);
+    assert!(
+        run.stdout.contains("an earlier run left something behind"),
+        "{run:?}"
+    );
     let run = project.run(&["find", "cargo", "nextest", "run", "--features", "nonsense"]);
     assert_eq!(run.code, Some(3));
     assert!(run.stderr.contains("nonsense"), "{}", run.stderr);

@@ -6,6 +6,7 @@ use std::process::Command;
 use serde::Deserialize;
 
 use super::{Call, Order, Runner, Workspace};
+use crate::process::Signs;
 use crate::suite::{Log, Outcome, Suite, Test};
 
 /// Options of `cargo test` that are followed by a value.
@@ -207,6 +208,17 @@ impl Runner for Cargo {
 
     fn plain(&self, _suite: &Suite, tests: &[&Test]) -> Option<Vec<String>> {
         Some(self.chosen(tests))
+    }
+
+    fn reporting(&self, _workspace: &Workspace, words: &[String]) -> Call {
+        Call {
+            words: words.to_vec(),
+            ..Call::default()
+        }
+    }
+
+    fn signs(&self) -> Signs {
+        Signs::Output(&[" ... ", "Running "])
     }
 
     /// Asks cargo which options choose each test program.

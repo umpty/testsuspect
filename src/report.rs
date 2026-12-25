@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use serde_json::{Value, json};
 
 use crate::hunt::{Count, Verdict};
-use crate::inspect::{Finding, Inspection};
+use crate::inspect::{Finding, Inspection, Setting};
 use crate::shell;
 use crate::suite::Outcome;
 
@@ -27,8 +27,8 @@ struct Told {
 }
 
 /// Writes one finding for people.
-pub fn text(out: &mut impl Write, finding: &Finding, is_parallel: bool) -> io::Result<()> {
-    let mut told = tell(finding, is_parallel);
+pub fn text(out: &mut impl Write, finding: &Finding, setting: Setting) -> io::Result<()> {
+    let mut told = tell(finding, setting);
     if let Some(message) = &finding.message {
         let lines = message.lines().map(str::trim);
         let lines = lines.filter(|line| !is_noise(line));
@@ -64,7 +64,11 @@ pub fn text(out: &mut impl Write, finding: &Finding, is_parallel: bool) -> io::R
     }
     for (what, tests) in [
         (
-            "These ran as well, because the runner cannot tell them apart by name",
+            "The runner knows tests by name only and runs these with the others, needed or not",
+            &finding.tied,
+        ),
+        (
+            "No test is named, because these ran without being asked for",
             &finding.strays,
         ),
         (
@@ -83,7 +87,7 @@ pub fn text(out: &mut impl Write, finding: &Finding, is_parallel: bool) -> io::R
     Ok(())
 }
 
-fn tell(finding: &Finding, is_parallel: bool) -> Told {
+fn tell(finding: &Finding, setting: Setting) -> Told {
     let Words { does, done, .. } = Words::of(finding.outcome);
     let test = printable(&finding.test);
     let is_failure = finding.outcome.is_failure();
@@ -113,16 +117,21 @@ fn tell(finding: &Finding, is_parallel: bool) -> Told {
             }
         }
         Verdict::Always(alone) => Told {
-            headline: if is_failure {
-                format!("{test} {does} by itself, not because of another test")
-            } else {
-                format!("{test} passes in the suite and alone")
+            headline: match (is_failure, setting.has_reset) {
+                (true, true) => format!("{test} {does} by itself, not because of another test"),
+                (true, false) => format!("{test} {does} alone too"),
+                (false, _) => format!("{test} passes in the suite and alone"),
             },
             rows: vec![("alone", count(*alone))],
+            hint: (is_failure && !setting.has_reset).then_some(
+                "Either it needs no other test for that, or an earlier run left something behind, \
+                 such as\na file or a row in a database. To know, give --reset a command that puts \
+                 it back.",
+            ),
             ..Told::default()
         },
         Verdict::Random { alone, after } => Told {
-            headline: format!("{test} {does} at random, not because of another test"),
+            headline: format!("{test} {does} at random, also alone"),
             rows: vec![("alone", count(*alone)), ("after all", count(*after))],
             ..Told::default()
         },
@@ -138,7 +147,7 @@ fn tell(finding: &Finding, is_parallel: bool) -> Told {
         Verdict::Unseen { alone, after } => Told {
             headline: format!("{test} {done} in the suite and not again"),
             rows: vec![("alone", count(*alone)), ("after all", count(*after))],
-            hint: is_parallel.then_some(
+            hint: setting.is_parallel.then_some(
                 "The suite ran tests at the same time, and here they run one after the other.",
             ),
             ..Told::default()
@@ -156,7 +165,10 @@ fn tell(finding: &Finding, is_parallel: bool) -> Told {
             Told {
                 headline: format!("{test} {done} in the suite, and the cause is not certain"),
                 rows,
-                hint: Some("More runs may tell: raise --max-runs."),
+                hint: finding
+                    .strays
+                    .is_empty()
+                    .then_some("More runs may tell: raise --max-runs."),
                 ..Told::default()
             }
         }
@@ -227,6 +239,7 @@ pub fn json(out: &mut impl Write, inspection: &Inspection, runner: &str) -> io::
         "tests": inspection.tests,
         "runs": inspection.runs,
         "seed": inspection.seed,
+        "reset": inspection.setting.has_reset,
         "findings": inspection.findings.iter().map(finding).collect::<Vec<_>>(),
     });
     writeln!(out, "{document}")
@@ -249,6 +262,7 @@ fn finding(finding: &Finding) -> Value {
         "verdict": verdict,
         "causes": finding.causes,
         "files": finding.files,
+        "tied": finding.tied,
         "strays": finding.strays,
         "left_out": finding.left_out,
         "with": with.as_ref().map(count),

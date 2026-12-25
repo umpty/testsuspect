@@ -102,3 +102,41 @@ fn a_spec_that_does_not_load_is_an_error() {
     assert_eq!(run.code, Some(3));
     assert!(run.stderr.contains("nonsense"), "{}", run.stderr);
 }
+
+#[test]
+fn the_seed_is_given_once_and_the_report_of_the_suite_stays() {
+    let sets = "it(\"is clean\") { expect($dirty).to be_nil }\nit(\"sets\") { $dirty = 1 }";
+    let Some(project) = project(&[("spec/b_spec.rb", &describe("b", sets))]) else {
+        return;
+    };
+    let seeds = (1..40).map(|seed| format!("random:{seed}"));
+    let find = |order: &str| {
+        project.find(&[
+            "rspec", "--order", order, "--format", "json", "--out", "all.json",
+        ])
+    };
+    let mut found = seeds.map(|order| find(&order));
+    let found = found.find(|found| found.run.code == Some(1)).unwrap();
+    let command = found.command();
+    let orders = command
+        .iter()
+        .filter(|word| *word == "--seed" || *word == "--order");
+    assert_eq!(orders.count(), 1, "{command:?}");
+    let report = std::fs::read_to_string(project.path("all.json")).unwrap();
+    assert!(report.contains("\"example_count\":2"), "{report}");
+}
+
+#[test]
+fn rspec_that_fails_after_its_examples_is_an_error() {
+    let source = "at_exit { exit!(4) }\n".to_owned() + &describe("a", PASSES);
+    let Some(project) = project(&[("spec/a_spec.rb", &source)]) else {
+        return;
+    };
+    let run = project.run(&["find", "rspec"]);
+    assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""), "{run:?}");
+    assert!(
+        run.stderr
+            .contains("exit code 4, but none of its 2 tests did"),
+        "{run:?}"
+    );
+}

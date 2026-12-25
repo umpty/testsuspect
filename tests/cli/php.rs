@@ -117,3 +117,68 @@ fn pest_is_filtered_by_description() {
     let tried = &found.command();
     assert_eq!(tried[2], "--filter");
 }
+
+#[test]
+fn phpunit_and_pest_that_fail_without_a_failed_test_are_an_error() {
+    let ends = "<?php\nregister_shutdown_function(function () { exit(5); });\n";
+    let test = class("ATest", PASSES).replace("<?php\n", ends);
+    for (program, path, source) in [
+        ("vendor/bin/phpunit", "tests/ATest.php", test.as_str()),
+        (
+            "vendor/bin/pest",
+            "tests/ATest.php",
+            "<?php\nregister_shutdown_function(function () { exit(5); });\n\
+             it('a', fn () => expect(true)->toBeTrue());\nit('b', fn () => expect(true)->toBeTrue());\n",
+        ),
+    ] {
+        let Some(project) = project(&[("tests/Pest.php", "<?php\n"), (path, source)]) else {
+            return;
+        };
+        let run = project.run(&["find", "php", program]);
+        assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""), "{run:?}");
+        assert!(
+            run.stderr
+                .contains("exit code 5, but none of its 2 tests did"),
+            "{run:?}"
+        );
+    }
+}
+
+#[test]
+fn a_file_left_behind_is_not_ruled_out_for_pest() {
+    let Some(project) = project(&[
+        ("tests/Pest.php", "<?php\n"),
+        (
+            "tests/ATest.php",
+            "<?php\nit('writes', function () { touch('left'); expect(true)->toBeTrue(); });\n",
+        ),
+        (
+            "tests/ZTest.php",
+            "<?php\nit('reads', fn () => expect(file_exists('left'))->toBeFalse());\n",
+        ),
+    ]) else {
+        return;
+    };
+    let run = project.run(&["find", "php", "vendor/bin/pest"]);
+    assert!(
+        run.stdout.contains("an earlier run left something behind"),
+        "{run:?}"
+    );
+    std::fs::remove_file(project.path("left")).unwrap();
+    let arguments = [
+        "--reset",
+        "rm -f left",
+        "php",
+        "vendor/bin/pest",
+        "--log-junit",
+        "all.xml",
+    ];
+    let found = project.find(&arguments);
+    assert_eq!(
+        found.lines(),
+        ["Tests\\ZTest::it reads failed: caused, Tests\\ATest::it writes"]
+    );
+    assert_eq!(found.command()[2], "--filter");
+    let report = std::fs::read_to_string(project.path("all.xml")).unwrap();
+    assert!(report.contains("tests=\"2\""), "{report}");
+}

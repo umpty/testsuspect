@@ -249,3 +249,62 @@ fn tests_that_end_the_run_do_not_use_up_the_limit() {
     assert!(matches!(verdict, Ok(Verdict::Unseen { .. })), "{verdict:?}");
     assert!(runs < 30, "{runs} runs");
 }
+
+/// Tests with the same number modulo ten have the same name, and the last ten share the
+/// file of the subject. Asking for one of the others runs its namesake there too.
+struct Namesakes<F>(F, u32);
+
+impl<F: FnMut(&[usize]) -> bool> Runs for Namesakes<F> {
+    type Stop = u32;
+
+    fn run(&mut self, before: &[usize]) -> Result<Seen, u32> {
+        self.1 += 1;
+        if self.1 > 200 || self.with_tied(before) != before {
+            return Err(self.1);
+        }
+        Ok(seen((self.0)(before)))
+    }
+
+    fn with_tied(&self, before: &[usize]) -> Vec<usize> {
+        let mut tests = before.to_vec();
+        tests.extend(before.iter().map(|test| 90 + test % 10));
+        tests.sort_unstable();
+        tests.dedup();
+        tests
+    }
+}
+
+fn namesakes(favourite: usize, rule: impl FnMut(&[usize]) -> bool) -> Verdict {
+    let mut field = World::new(100, Rule::Chance, 1.0, 0.0, 1).field();
+    field.weights[favourite] = 500.0;
+    let mut runs = Namesakes(rule, 0);
+    let verdict = Hunt::new(&mut runs, field, 200).verdict();
+    verdict.unwrap()
+}
+
+#[test]
+fn a_namesake_that_is_the_cause_is_not_mistaken_for_a_favourite() {
+    for favourite in [4, 14, 5] {
+        let verdict = namesakes(favourite, |before| before.contains(&94));
+        assert_eq!(causes(&verdict), Some(&[94][..]), "{verdict:?}");
+    }
+}
+
+#[test]
+fn a_cause_that_never_runs_without_its_namesake_is_named_with_it() {
+    let Verdict::Caused(cause) = namesakes(50, |before| before.contains(&14)) else {
+        panic!("not found");
+    };
+    assert_eq!((cause.tests, cause.tied), (vec![14, 94], vec![94]));
+}
+
+#[test]
+fn a_whole_file_that_runs_with_its_namesakes_is_still_found() {
+    // The file of the subject has the same names as the only other file.
+    let rule = |before: &[usize]| before.contains(&81);
+    let mut runs = Namesakes(rule, 0);
+    let mut field = World::new(100, Rule::Chance, 1.0, 0.0, 1).field();
+    field.groups = vec![80..90, 90..100];
+    let verdict = Hunt::new(&mut runs, field, 200).verdict().unwrap();
+    assert_eq!(causes(&verdict), Some(&[81, 91][..]), "{verdict:?}");
+}

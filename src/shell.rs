@@ -7,12 +7,12 @@ pub fn join<'a>(words: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 fn quote(word: &str) -> String {
-    let is_plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=@%+,".contains(c);
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=@+,".contains(c);
     if !word.is_empty() && word.chars().all(is_plain) && !word.starts_with('=') {
         return word.to_owned();
     }
     if !word.contains(char::is_control) {
-        return format!("'{}'", word.replace('\'', r"'\''"));
+        return quote_for_all(word);
     }
     let mut quoted = String::from("$'");
     for c in word.chars() {
@@ -25,6 +25,24 @@ fn quote(word: &str) -> String {
                     quoted.extend(['\\', digit(byte >> 6), digit(byte >> 3), digit(byte)]);
                 }
             }
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
+/// Quotes a word without control characters. Between single quotes a backslash is one for
+/// every shell, but fish takes it together with a quote or a backslash that follows, so
+/// there it stands outside of the quotes.
+fn quote_for_all(word: &str) -> String {
+    let mut quoted = String::from("'");
+    let mut rest = word.chars().peekable();
+    while let Some(c) = rest.next() {
+        let is_taken = matches!(rest.peek(), None | Some('\\' | '\''));
+        match c {
+            '\'' => quoted.push_str(r"'\''"),
+            '\\' if is_taken => quoted.push_str(r"'\\'"),
             c => quoted.push(c),
         }
     }
@@ -54,6 +72,9 @@ mod tests {
             join(["", "a b", "it's", "$x", "=ls"]),
             r"'' 'a b' 'it'\''s' '$x' '=ls'"
         );
+        // fish reads \' and \\ between single quotes as one sign.
+        assert_eq!(join([r"it\'; touch x"]), r"'it'\\''\''; touch x'");
+        assert_eq!(join([r"a\.b\\c\"]), r"'a\.b'\\'\c'\\''");
         assert_eq!(join(["a\n\x1b1'\\"]), r"$'a\n\0331\'\\'");
     }
 

@@ -34,6 +34,7 @@ for class in b.Zero b.Pollutes a.Fine a.Victim; do
   } > core/target/surefire-reports/TEST-$class.xml
   sleep 0.01
 done
+[ -z "$CHECKSTYLE" ] || status=1
 exit $status
 "#;
 
@@ -52,6 +53,14 @@ fn maven_shows_a_polluter_in_the_module() {
     let permissions = PermissionsExt::from_mode(0o755);
     std::fs::set_permissions(project.path("mvnw"), permissions).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
+    let mut other = project.command(&["find", "./mvnw", "verify", "-Dtest=a.Fine"]);
+    let output = other.env("CHECKSTYLE", "1").output().unwrap();
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(3), "{errors}");
+    assert!(
+        errors.contains("exit code 1, but none of its 2 tests did"),
+        "{errors}"
+    );
     let found = project.find(&["./mvnw", "-B", "test"]);
     assert_eq!(
         found.lines(),

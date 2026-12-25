@@ -296,3 +296,73 @@ fn a_word_is_repeated_for_every_test() {
         "{run:?}"
     );
 }
+
+#[test]
+fn a_file_left_behind_shows_against_the_first_runs_alone() {
+    let project = project();
+    project.write("t/b", ": > left");
+    project.write("t/victim", "test ! -e left");
+    let run = project.run(&[&FIND[..], &["sh", "runner", "{}"]].concat());
+    assert_eq!(run.code, Some(1), "{run:?}");
+    assert!(
+        run.stdout
+            .contains("something that stays behind between runs"),
+        "{run:?}"
+    );
+    assert!(
+        run.stdout
+            .contains("at first   alone failed in 0 of 2 runs"),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn a_run_that_only_prints_ends_at_ten_times_the_timeout() {
+    let project = project();
+    project.write(
+        "t/victim",
+        "while [ -n \"$dirty\" ]; do echo waiting; sleep 0.1; done",
+    );
+    let run = project.run(&[
+        "find",
+        "--timeout",
+        "1",
+        "--max-runs",
+        "10",
+        "--tests",
+        "list",
+        "--test",
+        "t/victim",
+        "--json",
+        "sh",
+        "runner",
+        "{}",
+    ]);
+    assert!(run.stdout.contains("\"outcome\":\"hung\""), "{run:?}");
+}
+
+#[test]
+fn a_reset_that_leaves_a_process_behind_is_told_once() {
+    let project = project();
+    let run = project.run(&[
+        "find",
+        "--reset",
+        "sleep 300 &",
+        "--tests",
+        "list",
+        "--test",
+        "t/victim",
+        "sh",
+        "runner",
+        "{}",
+    ]);
+    assert_eq!(
+        run.stderr.matches("--reset left processes behind").count(),
+        1,
+        "{run:?}"
+    );
+    assert!(
+        run.stdout.starts_with("t/victim fails after t/b\n"),
+        "{run:?}"
+    );
+}

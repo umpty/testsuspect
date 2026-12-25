@@ -190,7 +190,7 @@ fn a_test_that_fails_by_itself_is_told_apart() {
     let found = project.find(&["pytest"]);
     assert_eq!(found.lines(), ["test_z.py::test_broken failed: always"]);
     assert_eq!(found.document["runs"], 5);
-    let text = project.run(&["find", "--quiet", "pytest"]);
+    let text = project.run(&["find", "--quiet", "--reset", "true", "pytest"]);
     assert_eq!(
         text.stdout,
         "test_z.py::test_broken fails by itself, not because of another test\n\n  \
@@ -245,7 +245,7 @@ fn explains_a_hang_and_a_crash() {
     ]) else {
         return;
     };
-    let found = project.find(&["--timeout", "3", "pytest"]);
+    let found = project.find(&["--timeout", "8", "pytest"]);
     assert_eq!(
         found.lines(),
         ["test_b.py::test_hangs hung: caused, test_a.py::test_a"]
@@ -253,7 +253,7 @@ fn explains_a_hang_and_a_crash() {
 
     project.write(
         "test_b.py",
-        "import state, os\ndef test_crashes():\n    if state.dirty: os.abort()\n",
+        "import state, os\ndef test_crashes():\n    if state.dirty: os.kill(os.getpid(), 9)\n",
     );
     let found = project.find(&["pytest"]);
     assert_eq!(
@@ -271,7 +271,7 @@ fn a_test_that_crashes_without_the_others_does_not_stop_the_search() {
         ),
         (
             "test_b.py",
-            "import state, os\ndef test_b():\n    if 'a' not in state.dirty: os.abort()\n",
+            "import state, os\ndef test_b():\n    if 'a' not in state.dirty: os.kill(os.getpid(), 9)\n",
         ),
         (
             "test_c.py",
@@ -530,4 +530,226 @@ fn a_test_on_another_worker_is_a_suspect_also_when_it_started_later() {
         found.lines(),
         ["test_a.py::test_victim failed: caused, test_b.py::test_writes"]
     );
+}
+
+#[test]
+fn a_file_left_behind_is_never_ruled_out_without_a_reset() {
+    let files = [
+        ("test_a.py", "def test_a(): open('left', 'w').close()\n"),
+        (
+            "test_z.py",
+            "import os\ndef test_z(): assert not os.path.exists('left')\n",
+        ),
+    ];
+    let Some(project) = project(&files) else {
+        return;
+    };
+    let run = project.run(&["find", "pytest", "-q"]);
+    assert!(
+        run.stdout
+            .starts_with("test_z.py::test_z fails alone too\n"),
+        "{run:?}"
+    );
+    assert!(
+        run.stdout.contains("an earlier run left something behind"),
+        "{run:?}"
+    );
+    assert!(
+        !run.stdout.contains("not because of another test"),
+        "{run:?}"
+    );
+    std::fs::remove_file(project.path("left")).unwrap();
+    let found = project.find(&["pytest", "-q"]);
+    assert_eq!(found.document["reset"], false);
+    let found = project.find(&["--reset", "rm -f left", "pytest", "-q"]);
+    assert_eq!(found.document["reset"], true);
+    assert_eq!(
+        found.lines(),
+        ["test_z.py::test_z failed: caused, test_a.py::test_a"]
+    );
+}
+
+#[test]
+fn the_command_fits_the_directory_it_is_given_in() {
+    let Some(project) = project(&[
+        ("pytest.ini", "[pytest]\n"),
+        ("tests/state.py", "dirty = set()\n"),
+        (
+            "tests/test_a.py",
+            "import state\ndef test_a(): state.dirty.add(1)\n",
+        ),
+        (
+            "tests/test_z.py",
+            "import state\ndef test_z(): assert not state.dirty\n",
+        ),
+    ]) else {
+        return;
+    };
+    let mut command = project.command(&["find", "--json", "pytest"]);
+    let output = command.current_dir(project.path("tests")).output().unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let command = document["findings"][0]["command"].as_array().unwrap();
+    let words: Vec<&str> = command.iter().map(|word| word.as_str().unwrap()).collect();
+    assert_eq!(words[0], "pytest", "{words:?}");
+    let path = std::env::split_paths(&project.variable("PATH"))
+        .next()
+        .unwrap();
+    let output = Command::new(path.join("pytest"))
+        .current_dir(project.path("tests"))
+        .env("PYTEST_ADDOPTS", project.variable("PYTEST_ADDOPTS"))
+        .args(&words[1..])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("1 failed, 1 passed"), "{words:?}: {text}");
+}
+
+#[test]
+fn a_command_that_does_not_run_the_test_is_not_printed() {
+    let Some(project) = project(&[
+        (
+            "test_a.py",
+            "import state\ndef test_a(): state.dirty.add(1)\n",
+        ),
+        (
+            "test_z.py",
+            "import state\ndef test_z(): assert not state.dirty\n",
+        ),
+        // Fails without running anything when tests are named on the command line.
+        (
+            "conftest.py",
+            "import pytest\ndef pytest_configure(config):\n    \
+             if any('::' in word for word in config.invocation_params.args):\n        \
+             raise pytest.UsageError('no')\n",
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["pytest"]);
+    assert_eq!(
+        found.lines(),
+        ["test_z.py::test_z failed: caused, test_a.py::test_a"]
+    );
+    assert_eq!(found.command()[..2], ["testsuspect", "run"]);
+}
+
+#[test]
+fn a_runner_that_fails_without_a_failed_test_is_an_error() {
+    let Some(project) = project(&[
+        ("test_a.py", &many(3)),
+        (
+            "conftest.py",
+            "def pytest_sessionfinish(session): session.exitstatus = 1\n",
+        ),
+    ]) else {
+        return;
+    };
+    let run = project.run(&["find", "pytest"]);
+    assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""));
+    assert!(
+        run.stderr
+            .contains("the command failed with exit code 1, but none of its 3 tests did"),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn a_test_that_hangs_and_prints_is_stopped() {
+    let Some(project) = project(&[
+        (
+            "test_a.py",
+            "import state\ndef test_a(): state.dirty.add(1)\ndef test_n(): pass\n",
+        ),
+        (
+            "test_z.py",
+            "import state, sys, time\ndef test_z():\n    while state.dirty:\n        \
+             print('waiting', file=sys.__stdout__, flush=True)\n        time.sleep(0.1)\n",
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["--timeout", "8", "pytest", "-s"]);
+    assert_eq!(
+        found.lines(),
+        ["test_z.py::test_z hung: caused, test_a.py::test_a"]
+    );
+}
+
+#[test]
+fn a_report_of_the_suite_is_not_overwritten_by_a_part_of_it() {
+    let Some(project) = project(&[
+        (
+            "test_a.py",
+            "import state\ndef test_a(): state.dirty.add(1)\n",
+        ),
+        ("test_b.py", &many(5)),
+        (
+            "test_z.py",
+            "import state\ndef test_z(): assert not state.dirty\n",
+        ),
+        ("pytest.ini", "[pytest]\naddopts = --junitxml=other.xml\n"),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["pytest", "--junitxml=report.xml"]);
+    assert!(
+        !found
+            .command()
+            .contains(&"--junitxml=report.xml".to_owned())
+    );
+    let report = std::fs::read_to_string(project.path("report.xml")).unwrap();
+    assert!(report.contains("tests=\"7\""), "{report}");
+    project.write("pytest.ini", "[pytest]\naddopts = --junitxml=other.xml\n");
+    project.find(&["pytest"]);
+    let report = std::fs::read_to_string(project.path("other.xml")).unwrap();
+    assert!(report.contains("tests=\"7\""), "{report}");
+}
+
+#[test]
+fn a_run_in_another_order_than_asked_for_is_an_error() {
+    let Some(project) = project(&[
+        (
+            "test_a.py",
+            "import state\ndef test_a(): state.dirty.add(1)\ndef test_n(): pass\n",
+        ),
+        (
+            "test_z.py",
+            "import state\ndef test_z(): assert not state.dirty\n",
+        ),
+        (
+            "conftest.py",
+            "import os, pytest\n@pytest.hookimpl(hookwrapper=True)\n\
+             def pytest_collection_modifyitems(items):\n    yield\n    \
+             if 'TESTSUSPECT_TESTS' in os.environ: items.reverse()\n",
+        ),
+    ]) else {
+        return;
+    };
+    let run = project.run(&["find", "pytest"]);
+    assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""));
+    assert!(
+        run.stderr.contains("the runner did not keep the order"),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn an_uncertain_answer_names_no_test_and_keeps_to_the_limit() {
+    let Some(project) = project(&[
+        ("test_a.py", &many(60)),
+        (
+            "test_b.py",
+            "import state\ndef test_b(): state.dirty.add(1)\n",
+        ),
+        (
+            "test_z.py",
+            "import state\ndef test_z(): assert not state.dirty\n",
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["--max-runs", "10", "pytest"]);
+    assert_eq!(found.lines(), ["test_z.py::test_z failed: unsure"]);
+    assert!(found.finding()["runs"].as_u64().unwrap() <= 10);
+    assert_eq!(found.run.code, Some(3));
 }

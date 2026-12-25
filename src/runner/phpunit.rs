@@ -32,6 +32,28 @@ pub(super) struct Phpunit {
 const PEST_CLASS: &str = "P\\";
 const PEST_METHOD: &str = "__pest_evaluable_";
 
+/// Options with a value that are set here, or that name files to write about the whole
+/// suite.
+const REPLACED: [&str; 17] = [
+    "--filter",
+    "--log-junit",
+    "--log-otr",
+    "--log-teamcity",
+    "--log-events-text",
+    "--log-events-verbose-text",
+    "--testdox-html",
+    "--testdox-text",
+    "--testdox-xml",
+    "--coverage-clover",
+    "--coverage-openclover",
+    "--coverage-cobertura",
+    "--coverage-crap4j",
+    "--coverage-html",
+    "--coverage-php",
+    "--coverage-xml",
+    "--coverage-jsonl",
+];
+
 impl Phpunit {
     pub(super) fn new(words: &[String], last: usize, naming: Naming) -> Self {
         let (start, words) = words.split_at(last + 1);
@@ -61,7 +83,7 @@ impl Phpunit {
 
     /// The command without what chooses tests by name or ends the run early.
     fn bare(&self) -> Vec<String> {
-        let mut words = without_values(&self.words, &["--filter"]);
+        let mut words = without_values(&self.words, &REPLACED);
         if self.seed.is_some() {
             words = without_values(&words, &["--order-by", "--random-order-seed"]);
             words = without_flags(&words, &["--random-order"]);
@@ -168,6 +190,7 @@ impl Runner for Phpunit {
         let mut added = vec!["--filter".into(), self.filter(suite, tests)];
         added.push("--do-not-cache-result".into());
         added.push("--no-coverage".into());
+        added.push("--no-logging".into());
         added.extend(random(self.seed));
         self.call(workspace, &self.bare(), added)
     }
@@ -176,6 +199,10 @@ impl Runner for Phpunit {
         let mut added = vec!["--filter".into(), self.filter(suite, tests)];
         added.extend(random(self.seed));
         Some([&self.start[..], &with(&self.bare(), added)].concat())
+    }
+
+    fn reporting(&self, workspace: &Workspace, words: &[String]) -> Call {
+        self.call(workspace, &words[self.start.len()..], Vec::new())
     }
 
     fn learn(&mut self, log: &Log) {

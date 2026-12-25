@@ -1,7 +1,7 @@
 use std::fs;
 use std::io;
 
-use super::words::without_flags;
+use super::words::{inserted, without_flags, without_values};
 use super::{Call, Order, Runner, Workspace, report};
 use crate::suite::{Log, Suite, Test};
 
@@ -67,10 +67,14 @@ impl Rspec {
     }
 
     fn call(&self, workspace: &Workspace, options: &[String], paths: &[String]) -> Call {
+        let words = [&self.start[..], options, paths].concat();
+        Self::reported(workspace, &words, self.start.len() + options.len())
+    }
+
+    /// Adds the report before the paths, which begin at this place.
+    fn reported(workspace: &Workspace, words: &[String], paths: usize) -> Call {
         let formatter = workspace.directory.join("testsuspect_rspec.rb");
-        let mut words = self.start.clone();
-        words.extend_from_slice(options);
-        words.extend([
+        let added = [
             "--require".into(),
             formatter.display().to_string(),
             "--format".into(),
@@ -79,10 +83,9 @@ impl Rspec {
             "TestsuspectFormatter".into(),
             "--out".into(),
             workspace.directory.join("ignored").display().to_string(),
-        ]);
-        words.extend_from_slice(paths);
+        ];
         Call {
-            words,
+            words: inserted(words, paths, added),
             environment: vec![("TESTSUSPECT_REPORT", workspace.files.report.clone().into())],
             inputs: Vec::new(),
         }
@@ -91,7 +94,10 @@ impl Rspec {
     fn chosen(&self, suite: &Suite, tests: &[&Test]) -> (Vec<String>, Vec<String>) {
         let names = ["--fail-fast", "--next-failure", "--only-failures", "-n"];
         let mut options = without_flags(&self.options, &names);
+        // A format that went to a file is about the whole suite.
+        options = without_values(&options, &["--out", "-o"]);
         if let Some(seed) = &self.seed {
+            options = without_values(&options, &["--seed", "--order"]);
             options.push("--seed".into());
             options.push(seed.clone());
         }
@@ -134,6 +140,10 @@ impl Runner for Rspec {
     fn plain(&self, suite: &Suite, tests: &[&Test]) -> Option<Vec<String>> {
         let (options, paths) = self.chosen(suite, tests);
         Some([self.start.clone(), options, paths].concat())
+    }
+
+    fn reporting(&self, workspace: &Workspace, words: &[String]) -> Call {
+        Self::reported(workspace, words, self.start.len())
     }
 
     fn learn(&mut self, log: &Log) {
