@@ -4,16 +4,20 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{Finding, Inspection, came};
 use crate::hunt::{Count, Field, Hunt, Runs, Seen, Verdict, number};
-use crate::lab::{Lab, Stop, unfinished};
-use crate::process::End;
-use crate::report::printable;
+use crate::lab::{Lab, Notice, Stop, unfinished};
+use crate::process::{End, Failure};
+use crate::report::{plural, printable};
 use crate::runner::{Call, Order, Runner};
 use crate::suite::{Entry, Log, Outcome, Suite, Test, by_file, groups};
 
-/// How often the command to print is tried until it shows the outcome.
+/// How often the command to print is tried until it shows the outcome, when that did
+/// not show in every run, and when it did.
 const TRIES: u32 = 6;
+const CERTAIN_TRIES: u32 = 2;
 
 const PROBLEM_LINES: usize = 20;
+/// How many tests are named when the search is stopped.
+const NAMED: usize = 5;
 
 /// Which tests to explain and how.
 #[derive(Debug, Clone, Default)]
@@ -28,12 +32,13 @@ pub struct Choice {
     pub again: (Vec<String>, Vec<String>),
 }
 
-/// Runs the suite and explains the chosen tests. `found` gets each finding at once.
+/// Runs the suite and explains the chosen tests. `found` gets each finding at once, and
+/// tells whether to go on.
 pub fn inspect(
     lab: &mut Lab<'_>,
     runner: &mut dyn Runner,
     choice: &Choice,
-    mut found: impl FnMut(&Finding, bool),
+    mut found: impl FnMut(&Finding, bool) -> bool,
 ) -> Result<Inspection, Stop> {
     runner.install(&lab.workspace).map_err(|error| Stop::File {
         path: lab.workspace.directory.clone(),
@@ -82,8 +87,11 @@ pub fn inspect(
         }
         finding.runs = lab.runs() - runs;
         known.extend(finding.causes.iter().cloned());
-        found(&finding, log.is_parallel);
+        let goes_on = found(&finding, log.is_parallel);
         inspection.findings.push(finding);
+        if !goes_on {
+            break;
+        }
     }
     inspection.runs = lab.runs();
     Ok(inspection)
@@ -289,7 +297,29 @@ fn explain(
         message: subject.message.clone(),
         strays: HashMap::new(),
     };
-    let verdict = Hunt::new(&mut bench, field, choice.most_runs).verdict()?;
+    let mut hunt = Hunt::new(&mut bench, field, choice.most_runs);
+    let verdict = match hunt.verdict() {
+        Ok(verdict) => verdict,
+        Err(stop) => {
+            let smallest = hunt.smallest().map(<[usize]>::to_vec);
+            if let Some(smallest) = smallest
+                && matches!(stop, Stop::Process(Failure::Interrupted(_)))
+            {
+                let names = smallest.iter().take(NAMED);
+                let names: Vec<&str> = names.map(|test| tests[*test].label.as_str()).collect();
+                let more = if smallest.len() > NAMED { ", ..." } else { "" };
+                let note = format!(
+                    "stopped. So far {} {} after {}: {}{more}",
+                    subject.test,
+                    came(Some(target)),
+                    plural(smallest.len(), "test"),
+                    names.join(", ")
+                );
+                (bench.lab.notify)(Notice::Note(&printable(&note)));
+            }
+            return Err(stop);
+        }
+    };
     let name = |test: &usize| tests[*test].label.clone();
     let mut finding = Finding {
         test: subject.test.label.clone(),
@@ -488,7 +518,13 @@ impl Bench<'_, '_> {
             ..Call::default()
         };
         let what = "the command to show it";
-        while finding.tried.runs < TRIES {
+        let is_certain = match &finding.verdict {
+            Verdict::Caused(cause) => cause.with.shown == cause.with.runs,
+            Verdict::Always(_) => true,
+            _ => false,
+        };
+        let tries = if is_certain { CERTAIN_TRIES } else { TRIES };
+        while finding.tried.runs < tries {
             let ran = self.lab.run(&call, what)?;
             let is_shown = match ran.end {
                 End::Stalled => self.target == Outcome::Hung,

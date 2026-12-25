@@ -14,7 +14,7 @@ use crate::inspect::{Choice, Inspection, inspect, inspect_custom};
 use crate::lab::{Lab, Notice, Stop};
 use crate::process::{self, End, Failure, Interrupt};
 use crate::report::{self, plural};
-use crate::runner::{Custom, Kind, Template, Workspace};
+use crate::runner::{Call, Custom, Kind, Order, Template, Workspace};
 use crate::status::Status;
 use crate::suite::{Outcome, Suite, Test};
 
@@ -364,7 +364,7 @@ fn run_find(find: &Find) -> Result<u8, Problem> {
         let mut written = Ok(());
         let mut is_first = true;
         let inspection = inspect(&mut lab, &mut *runner, &choice, |finding, is_parallel| {
-            if !find.json && written.is_ok() {
+            if !find.json {
                 written = status.write(|| {
                     let mut out = io::stdout().lock();
                     if !std::mem::take(&mut is_first) {
@@ -373,6 +373,7 @@ fn run_find(find: &Find) -> Result<u8, Problem> {
                     report::text(&mut out, finding, is_parallel)
                 });
             }
+            written.is_ok()
         })?;
         written?;
         inspection
@@ -439,7 +440,7 @@ fn summary(inspection: &Inspection) {
     let tests = plural(inspection.tests, "test");
     let runs = plural(inspection.runs, "run");
     if inspection.findings.is_empty() {
-        complain(&format!("none of {tests} failed in {runs}"));
+        complain(&format!("no test fails: {tests}, {runs}"));
     } else {
         complain(&format!("{tests}, {runs}"));
     }
@@ -471,7 +472,18 @@ fn run_run(run: &Run) -> Result<u8, Problem> {
     runner.install(&workspace)?;
     let tests: Vec<Test> = run.test.iter().map(|test| runner.parse(test)).collect();
     let tests: Vec<&Test> = tests.iter().collect();
-    let call = runner.only(&workspace, &Suite::default(), &tests);
+    let suite = Suite::default();
+    let words = match runner.order() {
+        Order::Fixed => runner.plain(&suite, &tests),
+        Order::Tests | Order::Files => None,
+    };
+    let call = match words {
+        Some(words) => Call {
+            words,
+            ..Call::default()
+        },
+        None => runner.only(&workspace, &suite, &tests),
+    };
     for (path, content) in &call.inputs {
         fs::write(path, content)?;
     }

@@ -147,3 +147,38 @@ fn go_that_does_not_build_is_an_error() {
     assert!(run.stderr.contains("b_test.go:2"), "{}", run.stderr);
     assert!(!run.stderr.contains("\"Action\""), "{}", run.stderr);
 }
+
+#[test]
+fn an_interrupted_search_tells_what_it_knows() {
+    if !has_go() {
+        return;
+    }
+    let project = project();
+    let list = "func TestF#(t *testing.T) {}\n";
+    let source = SOURCE.replace("import (", "import (\n\t\"syscall\"");
+    let source = source.replace(
+        "func TestAfterLate",
+        &format!("{}func TestAfterLate", crate::common::numbered(3, list)),
+    );
+    // The third run of the subject alone is the first of the proof.
+    let stops = "dirty {\n\t\t\tcount, _ := os.ReadFile(\"count\")\n\t\t\tos.WriteFile(\"count\", append(count, 'x'), 0o644)\n\
+                 \t\t\tif len(count) == 4 {\n\t\t\t\tsyscall.Kill(PARENT, syscall.SIGINT)\n\t\t\t\ttime.Sleep(time.Minute)\n\t\t\t}";
+    let source = source.replacen("dirty {", stops, 1);
+    let source = source.replace("PARENT", "parent()");
+    let source = source
+        + "\nfunc parent() int {\n\ttext, _ := os.ReadFile(\"parent\")\n\tnumber := 0\n\tfor _, digit := range text {\n\t\tnumber = number*10 + int(digit-'0')\n\t}\n\treturn number\n}\n";
+    project.write("a_test.go", &source);
+    let mut command = project.command(&["find", "--test", "Victim", "go", "test", "."]);
+    command
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    let child = command.spawn().unwrap();
+    project.write("parent", &child.id().to_string());
+    let output = child.wait_with_output().unwrap();
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(130), "{errors}");
+    assert!(
+        errors.contains("stopped. So far example.com/a TestVictim failed after 1 test: example.com/a TestPollutes"),
+        "{errors}"
+    );
+}

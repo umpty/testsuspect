@@ -367,7 +367,7 @@ fn a_random_order_is_tried_when_nothing_fails() {
     assert_eq!(nothing.code, Some(0));
     assert_eq!(
         nothing.stderr,
-        "testsuspect: none of 6 tests failed in 1 run\n"
+        "testsuspect: no test fails: 6 tests, 1 run\n"
     );
     let found = project.find(&["--shuffle", "30", "pytest"]);
     assert_eq!(
