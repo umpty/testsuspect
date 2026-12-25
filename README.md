@@ -59,7 +59,7 @@ A hang and a crash of the runner are explained like a failure.
 
 ### When the failure is not certain
 
-A plain bisection trusts every run. When a failure shows in some runs only, it ends without an answer or at a wrong test. Here every step weighs all runs so far, and a test is named when fresh runs with it and without it differ by more than chance explains. On 5000 invented suites of 1000 tests of each kind, next to the bisection of detect-test-pollution:
+A plain bisection trusts every run. When a failure shows in some runs only, it ends without an answer or at a wrong test. Here every step weighs all runs so far, and a test is named when fresh runs with it and without it differ by more than chance explains. On 5000 invented suites of 1000 tests of each kind, next to a plain bisection, written after the steps of detect-test-pollution:
 
 | Suite | Right | Wrong test named | No answer | Runs | Plain: right | Plain: wrong test | Plain: runs |
 |---|---|---|---|---|---|---|---|
@@ -67,10 +67,12 @@ A plain bisection trusts every run. When a failure shows in some runs only, it e
 | One, shows in 60 % of the runs | 97.6 % | 0.2 % | 2.2 % | 76 | 4.2 % | 0 % | 9 |
 | Two that only work together | 100 % | 0 % | 0 % | 43 | 0 % | 0 % | 13 |
 | Two together, 60 % | 84.3 % | 0.04 % | 15.6 % | 147 | 0 % | 0 % | 9 |
-| Any test of one file | 100 % | 0 % | 0 % | 21 | 0 % | 100 % | 13 |
+| Any test of one file | 100 % | 0 % | 0 % | 21 | 0 % | 100 % * | 13 |
 | A cleaner in between | 100 % | 0 % | 0 % | 19 | 100 % | 0 % | 13 |
 | Random, fails in 20 % | 90.2 % | 0.4 % | 9.3 % | 64 | 0 % | 3.7 % | 4 |
 | Random, fails in 50 % | 85.4 % | 0.5 % | 14 % | 21 | 0 % | 12.8 % | 4 |
+
+\* It names one test of that file, which does show the failure, but not that the file is the cause.
 
 Right is the cause, or that the test fails at random. "No answer" also counts a random test that failed alone three times in a row and is reported as failing by itself. One certain polluter takes 6 runs more than a bisection and 1150 instead of 2012 executed tests, because the whole suite is not run a second time. `cargo bench --bench search` measures this.
 
@@ -106,7 +108,7 @@ testsuspect find --tests list --test shop.CartTest --junit build/test-results/te
 - To explain a failure of a CI run, use its command with the seed that it printed. Seeds of pytest-randomly, Jest, Vitest, PHPUnit, RSpec and Go are followed.
 - Tests run many times and one after the other. A failure that needs two tests at the same time is not found, and the answer says that it did not come back.
 - Your files are left alone, but what your tests do they do in every run. Use `--reset` when they leave something in a database or on disk.
-- After each run, on Ctrl-C and on a hang, everything the command started is ended. A process that moved to a session of its own, such as a Gradle daemon, stays.
+- After each run, on Ctrl-C and on a hang, everything the command started is ended. A process that moved to a session of its own, such as a Gradle daemon, stays. After `kill -9` of testsuspect itself nothing is ended, and a directory `testsuspect-*` stays in the temporary directory.
 - The command is run as it is, without a shell. Put pipes and variables into `sh -c`, and name the runner with `--runner` when the command does not tell, as in `testsuspect find --runner jest npm test --`.
 
 ## Development

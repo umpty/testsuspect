@@ -223,6 +223,8 @@ fn wrong_calls_say_what_is_wrong() {
             "--reset failed with exit code 7",
         ),
         (&["find"], 2, "Usage: testsuspect find"),
+        (&["find", "--jsons", "pytest"], 2, "'--json'"),
+        (&["run", "--test", "a", "--nope", "pytest"], 2, "--nope"),
         (&["nonsense"], 2, "Usage: testsuspect"),
         (&["find", "--max-runs", "3", "pytest"], 2, "3 is not in"),
     ] {

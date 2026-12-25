@@ -162,7 +162,7 @@ struct Find {
     #[arg(long, short)]
     verbose: bool,
     /// The command that runs the suite, with its own options
-    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+    #[arg(required = true, trailing_var_arg = true)]
     command: Vec<String>,
 }
 
@@ -175,7 +175,7 @@ struct Run {
     #[arg(long, short, value_name = "NAME")]
     runner: Option<Kind>,
     /// The command that runs the suite, with its own options
-    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+    #[arg(required = true, trailing_var_arg = true)]
     command: Vec<String>,
 }
 

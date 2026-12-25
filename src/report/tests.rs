@@ -182,5 +182,5 @@ fn shows_control_characters_and_drops_colours() {
         "\\u{1b}[2Ja\\u{1b}]0;x\\u{7}"
     );
     assert_eq!(printable("\u{1b}[3"), "\\u{1b}[3");
-    assert_eq!(printable("caf\u{e9}"), "caf\u{e9}");
+    assert_eq!(printable("\u{e9}"), "\u{e9}");
 }
