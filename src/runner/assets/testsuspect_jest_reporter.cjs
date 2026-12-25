@@ -43,10 +43,10 @@ module.exports = class TestsuspectReporter {
   result(test, { fullName, status, failureMessages }) {
     const seen = this.seen.get(test.path) ?? new Set()
     this.seen.set(test.path, seen)
-    if (seen.has(fullName) || !['passed', 'failed'].includes(status)) return
+    if (seen.has(fullName)) return
     seen.add(fullName)
     const message = status === 'failed' ? String(failureMessages?.[0] ?? '').slice(0, 2000) : null
-    write({ event: 'result', ...this.id(test, fullName), worker: test.path, result: status, message })
+    write({ event: 'result', ...this.id(test, fullName), worker: test.path, result: ['passed', 'failed'].includes(status) ? status : 'skipped', message })
   }
 
   getLastError() {}

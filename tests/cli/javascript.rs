@@ -34,6 +34,7 @@ describe('group (a|b)', () => {
 })
 test('victim', () => { expect(globalThis.dirty).toBeUndefined() })
 test('after', () => {})
+test.skip('never', () => {})
 ";
 
 const WRITES: &str =
@@ -221,5 +222,35 @@ fn mocha_goes_through_the_general_mode() {
             .as_str()
             .unwrap()
             .contains("dirty")
+    );
+}
+
+#[test]
+fn a_test_that_skips_itself_did_not_crash() {
+    let skips =
+        "test('skips', ({ skip }) => { skip() })\ntest('fails', () => { expect(1).toBe(2) })\n";
+    let Some(project) = project(&[("a.test.mjs", &vitest(skips))]) else {
+        return;
+    };
+    let found = project.find(&["node_modules/.bin/vitest", "run"]);
+    assert_eq!(found.lines(), ["a.test.mjs > fails failed: always"]);
+}
+
+#[test]
+fn a_random_order_within_a_file_is_repeated() {
+    let source = "let dirty = 0\ntest('victim', () => { expect(dirty).toBe(0) })\n\
+                  test('sets', () => { dirty = 1 })\n";
+    let Some(project) = project(&[("a.test.mjs", &vitest(source))]) else {
+        return;
+    };
+    let found = project.find(&["--shuffle", "30", "node_modules/.bin/vitest", "run"]);
+    assert_eq!(
+        found.lines(),
+        ["a.test.mjs > victim failed: caused, a.test.mjs > sets"]
+    );
+    assert!(
+        found
+            .command()
+            .contains(&"--sequence.shuffle.tests".to_owned())
     );
 }

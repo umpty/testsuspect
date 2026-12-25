@@ -30,7 +30,10 @@ pub fn text(out: &mut impl Write, finding: &Finding, is_parallel: bool) -> io::R
         let lines = message.lines().map(str::trim);
         let lines = lines.filter(|line| !is_noise(line));
         for (place, line) in lines.take(MESSAGE_LINES).enumerate() {
-            let line: String = printable(line).chars().take(MESSAGE_WIDTH).collect();
+            let line: String = printable(&line.replace('\t', " "))
+                .chars()
+                .take(MESSAGE_WIDTH)
+                .collect();
             told.rows
                 .push((if place == 0 { "error" } else { "" }, line));
         }
@@ -152,7 +155,11 @@ fn tell(finding: &Finding, is_parallel: bool) -> Told {
 
 /// Lines of a message that say where, not what.
 fn is_noise(line: &str) -> bool {
-    line.is_empty() || line.starts_with("at ") || line.starts_with("note: run with")
+    line.is_empty()
+        || ["at ", "Error Trace:"]
+            .iter()
+            .any(|start| line.starts_with(start))
+        || line.starts_with("note: run with")
 }
 
 struct Words {

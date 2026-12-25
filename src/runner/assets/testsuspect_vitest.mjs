@@ -22,7 +22,7 @@ export default class TestsuspectReporter {
   onInit(vitest) {
     const { sequence, fileParallelism, maxWorkers } = vitest.config
     if (tests) sequence.sequencer = sequencer(sequence.sequencer)
-    const shuffle = sequence.shuffle === true || Object.values(sequence.shuffle || {}).some(Boolean)
+    const shuffle = sequence.shuffle?.tests ?? sequence.shuffle
     write({
       event: 'info',
       seed: shuffle ? String(sequence.seed) : null,
@@ -42,7 +42,6 @@ export default class TestsuspectReporter {
 
   onTestCaseResult(test) {
     const { state, errors } = test.result()
-    if (state === 'skipped') return
     const message = errors?.[0] ? String(errors[0].stack || errors[0].message).slice(0, 2000) : null
     write({ event: 'result', ...this.id(test), result: state, message })
   }

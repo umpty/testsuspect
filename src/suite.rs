@@ -134,17 +134,17 @@ impl Log {
     }
 
     /// Closes the log: drops what was skipped, and gives the tests without an end
-    /// the outcome of the run that ended in them.
-    pub fn settle(&mut self, outcome: Outcome) {
+    /// the outcome of the run that ended in them. Without one they are dropped too.
+    pub fn settle(&mut self, outcome: Option<Outcome>) {
         let skipped = std::mem::take(&mut self.skipped);
         self.places.clear();
         let mut place = 0;
         self.entries.retain(|entry| {
             place += 1;
-            entry.outcome.is_some() || !skipped.contains(&(place - 1))
+            entry.outcome.is_some() || outcome.is_some() && !skipped.contains(&(place - 1))
         });
         for entry in &mut self.entries {
-            entry.outcome.get_or_insert(outcome);
+            entry.outcome = entry.outcome.or(outcome);
         }
     }
 

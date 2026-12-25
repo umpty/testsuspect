@@ -69,7 +69,20 @@ impl Vitest {
     /// The command without what chooses tests by name or ends the run early.
     fn bare(&self) -> Vec<String> {
         let words = without_values(&self.words, &CHOOSING);
-        without_flags(&words, &REPLACED)
+        without_flags(&without_flags(&words, &REPLACED), &SHUFFLING)
+    }
+
+    /// The options for the order of the tests within a file.
+    fn random(&self) -> Vec<String> {
+        self.seed
+            .iter()
+            .flat_map(|seed| {
+                [
+                    "--sequence.shuffle.tests".into(),
+                    format!("--sequence.seed={seed}"),
+                ]
+            })
+            .collect()
     }
 
     /// The parts of a name are joined by a space for a pattern up to version 4, and as
@@ -108,7 +121,7 @@ impl Runner for Vitest {
                 Vec::new(),
             );
         };
-        let words = without_flags(&self.bare(), &SHUFFLING);
+        let words = self.bare();
         let added = vec![
             "--no-file-parallelism".into(),
             "--sequence.shuffle.files".into(),
@@ -125,9 +138,7 @@ impl Runner for Vitest {
             "--retry=0".into(),
             "--coverage.enabled=false".into(),
         ];
-        if let Some(seed) = &self.seed {
-            added.push(format!("--sequence.seed={seed}"));
-        }
+        added.extend(self.random());
         added.extend(names(suite, tests, |name| self.pattern(name)));
         let mut call = Self::call(workspace, &self.bare(), added);
         call.environment
@@ -150,9 +161,7 @@ impl Runner for Vitest {
             place <= first || !Path::new(word).exists()
         });
         words.push(file.file.into());
-        if let Some(seed) = &self.seed {
-            words.push(format!("--sequence.seed={seed}"));
-        }
+        words.extend(self.random());
         words.extend(names(suite, tests, |name| self.pattern(name)));
         Some(words)
     }

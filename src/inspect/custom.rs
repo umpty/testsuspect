@@ -192,7 +192,7 @@ impl Bench<'_, '_> {
             error,
         })?;
         let outcome = if with_subject {
-            self.result(&log, unfinished(&ran))?
+            self.result(&log, unfinished(&ran).unwrap_or(Outcome::Passed))?
         } else {
             outcome
         };

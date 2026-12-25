@@ -40,7 +40,8 @@ pub fn inspect(
         error,
     })?;
     let mut inspection = Inspection::default();
-    let mut log = first(lab, runner, None)?;
+    let usual = first(lab, runner, None)?;
+    let mut log = usual.clone();
     if choice.tests.is_empty() {
         for seed in 1..=choice.shuffles {
             if log.entries.iter().any(fails) {
@@ -61,6 +62,16 @@ pub fn inspect(
     for subject in subjects {
         let runs = lab.runs();
         let mut finding = explain(lab, runner, &log, &subject, &known, choice)?;
+        let usually = usual.find(&subject.test);
+        if inspection.seed.is_some()
+            && matches!(finding.verdict, Verdict::Always(_))
+            && let Some(usually) = usually.filter(|entry| !fails(entry))
+        {
+            // It fails alone and in a random order, so in the usual one it gets help.
+            runner.learn(&usual);
+            finding = explain(lab, runner, &usual, usually, &known, choice)?;
+            runner.learn(&log);
+        }
         finding.runs = lab.runs() - runs;
         known.extend(finding.causes.iter().cloned());
         found(&finding, log.is_parallel);

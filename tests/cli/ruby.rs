@@ -16,6 +16,8 @@ fn project(files: &[(&str, &str)]) -> Option<Project> {
     Some(project)
 }
 
+const PENDING: &str = "it(\"later\") { pending; raise \"no\" }\nxit(\"never\") { }";
+
 fn describe(name: &str, examples: &str) -> String {
     format!("RSpec.describe \"{name}\" do\n{examples}\nend\n")
 }
@@ -31,6 +33,7 @@ fn suite() -> Option<Project> {
         ("spec/a_spec.rb", &describe("a", PASSES)),
         ("spec/b_spec.rb", &describe("b", POLLUTES)),
         ("spec/c_spec.rb", &describe("c", PASSES)),
+        ("spec/d_spec.rb", &describe("d", PENDING)),
         ("spec/z_spec.rb", &describe("z", VICTIM)),
     ])
 }

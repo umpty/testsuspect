@@ -459,3 +459,25 @@ fn the_tests_of_the_user_are_left_as_they_were() {
     let before = list();
     assert!(!before.contains("testsuspect"), "{before}");
 }
+
+#[test]
+fn a_test_that_only_passes_in_the_usual_order_gets_the_test_it_needs() {
+    let Some(project) = project(&[
+        (
+            "test_a.py",
+            "import state\ndef test_a(): state.dirty.add('a')\n",
+        ),
+        ("test_b.py", &many(3)),
+        (
+            "test_z.py",
+            "import state\ndef test_needs(): assert state.dirty\n",
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["--shuffle", "30", "pytest"]);
+    assert_eq!(
+        found.lines(),
+        ["test_z.py::test_needs passed: caused, test_a.py::test_a"]
+    );
+}

@@ -10,6 +10,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 use crate::process::{self, End, Failure, Interrupt, Ran};
+use crate::report::printable;
 use crate::runner::{Call, Workspace};
 use crate::suite::Outcome;
 
@@ -61,7 +62,9 @@ fn tail(output: &str) -> String {
         return String::new();
     }
     let lines: Vec<&str> = output.trim_end().lines().collect();
-    let last = lines[lines.len().saturating_sub(TAIL)..].join("\n  ");
+    let last = lines[lines.len().saturating_sub(TAIL)..].iter();
+    let last: Vec<String> = last.map(|line| printable(line)).collect();
+    let last = last.join("\n  ");
     format!(". The end of its output:\n\n  {last}")
 }
 
@@ -211,10 +214,11 @@ impl<'a> Lab<'a> {
     }
 }
 
-/// What a test that never ended counts as.
-pub fn unfinished(ran: &Ran) -> Outcome {
+/// What a test that never ended counts as. Nothing after a run that succeeded.
+pub fn unfinished(ran: &Ran) -> Option<Outcome> {
     match ran.end {
-        End::Stalled => Outcome::Hung,
-        End::Exited(_) => Outcome::Crashed,
+        End::Stalled => Some(Outcome::Hung),
+        End::Exited(status) if status.success() => None,
+        End::Exited(_) => Some(Outcome::Crashed),
     }
 }
