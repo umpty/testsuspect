@@ -505,3 +505,29 @@ fn a_named_test_is_also_tried_after_later_ones() {
         ["test_a.py::test_victim failed: caused, test_z.py::test_z"]
     );
 }
+
+#[test]
+fn a_test_on_another_worker_is_a_suspect_also_when_it_started_later() {
+    let wait = "import os, time\ndef wait(path):\n    \
+                while 'PYTEST_XDIST_WORKER' in os.environ and not os.path.exists(path):\n        \
+                time.sleep(0.01)\n";
+    let Some(project) = project(&[
+        ("sync.py", wait),
+        (
+            "test_a.py",
+            "import os, sync\ndef test_victim():\n    open('begun', 'w').close()\n    \
+             sync.wait('left')\n    assert not os.path.exists('left')\n",
+        ),
+        (
+            "test_b.py",
+            "import sync\ndef test_writes():\n    sync.wait('begun')\n    open('left', 'w').close()\n",
+        ),
+    ]) else {
+        return;
+    };
+    let found = project.find(&["--reset", "rm -f left begun", "pytest", "-n2"]);
+    assert_eq!(
+        found.lines(),
+        ["test_a.py::test_victim failed: caused, test_b.py::test_writes"]
+    );
+}
