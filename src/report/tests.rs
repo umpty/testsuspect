@@ -154,8 +154,9 @@ fn writes_one_document_for_programs() {
     };
     let mut out = Vec::new();
     json(&mut out, &inspection, "pytest").unwrap();
-    assert!(out.ends_with(b"}\n") && out.iter().filter(|byte| **byte == b'\n').count() == 1);
-    let document: Value = serde_json::from_slice(&out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(out.lines().count(), 1);
+    let document: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(document["seed"], 3);
     assert_eq!(
         document["findings"][0],

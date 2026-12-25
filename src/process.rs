@@ -28,6 +28,8 @@ const SWEEP: [(Signal, Duration); 2] = [
     (Signal::TERM, Duration::from_secs(1)),
     (Signal::KILL, Duration::from_secs(2)),
 ];
+/// How long the processes of a command may outlive it without being left behind.
+const LINGER: Duration = Duration::from_millis(100);
 /// What a command may write before it is stopped, for the output and the report each.
 const MOST_OUTPUT: u64 = 2 << 30;
 
@@ -172,8 +174,7 @@ fn supervise(
     loop {
         if let Some(status) = group.child.try_wait().map_err(Failure::Wait)? {
             let elapsed = begun.elapsed();
-            group.reap();
-            let left_behind = group.is_alive();
+            let left_behind = !group.is_gone_within(LINGER);
             group.end(&SWEEP, interrupt);
             return Ok(Ran {
                 end: End::Exited(status),
@@ -234,6 +235,21 @@ impl Group {
         }
     }
 
+    /// Gives what is about to end by itself the time to do so.
+    fn is_gone_within(&mut self, time: Duration) -> bool {
+        let begun = Instant::now();
+        loop {
+            self.reap();
+            if !self.is_alive() {
+                return true;
+            }
+            if begun.elapsed() > time {
+                return false;
+            }
+            sleep(SHORTEST_LOOK);
+        }
+    }
+
     /// Asks the group to end, then insists. Another signal to this program while it
     /// waits ends the group at once.
     fn end(&mut self, steps: &[(Signal, Duration)], interrupt: &Interrupt) {
@@ -250,12 +266,12 @@ impl Group {
             // It may be gone since the last look, which is what is wanted.
             let _ = kill_process_group(id, signal);
             let begun = Instant::now();
-            while begun.elapsed() < grace && again.is_none() {
+            while begun.elapsed() < grace && (again.is_none() || signal == Signal::KILL) {
                 self.reap();
                 if !self.is_alive() {
                     break;
                 }
-                again = interrupt.take();
+                again = again.or(interrupt.take());
                 sleep(LONGEST_LOOK);
             }
         }
