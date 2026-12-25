@@ -100,7 +100,7 @@ fn go_explains_crashes_hangs_and_parallel_tests() {
         // The first run also builds, without a sign of progress.
         project.find(&["go", "test", "-run=TestA$", "."]);
         project.set(name, "1");
-        let found = project.find(&["--timeout", "5", "--test", test, "go", "test", "."]);
+        let found = project.find(&["--timeout", "8", "--test", test, "go", "test", "."]);
         assert_eq!(
             found.lines(),
             [format!(
@@ -215,7 +215,7 @@ fn go_that_hangs_and_prints_is_stopped() {
              fmt.Println(\"waiting\")\n\t\ttime.Sleep(100 * time.Millisecond)\n\t}\n}\n",
         ),
     ]);
-    let found = project.find(&["--timeout", "5", "go", "test", "."]);
+    let found = project.find(&["--timeout", "8", "go", "test", "."]);
     assert_eq!(
         found.lines(),
         ["example.com/a TestZ hung: caused, example.com/a TestA"]

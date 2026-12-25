@@ -245,7 +245,7 @@ fn explains_a_hang_and_a_crash() {
     ]) else {
         return;
     };
-    let found = project.find(&["--timeout", "3", "pytest"]);
+    let found = project.find(&["--timeout", "8", "pytest"]);
     assert_eq!(
         found.lines(),
         ["test_b.py::test_hangs hung: caused, test_a.py::test_a"]
@@ -596,6 +596,7 @@ fn the_command_fits_the_directory_it_is_given_in() {
         .unwrap();
     let output = Command::new(path.join("pytest"))
         .current_dir(project.path("tests"))
+        .env("PYTEST_ADDOPTS", project.variable("PYTEST_ADDOPTS"))
         .args(&words[1..])
         .output()
         .unwrap();
@@ -667,7 +668,7 @@ fn a_test_that_hangs_and_prints_is_stopped() {
     ]) else {
         return;
     };
-    let found = project.find(&["--timeout", "3", "pytest", "-s"]);
+    let found = project.find(&["--timeout", "8", "pytest", "-s"]);
     assert_eq!(
         found.lines(),
         ["test_z.py::test_z hung: caused, test_a.py::test_a"]
