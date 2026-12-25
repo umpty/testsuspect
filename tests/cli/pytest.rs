@@ -59,6 +59,44 @@ fn finds_one_polluter_and_a_command_that_shows_it() {
 }
 
 #[test]
+fn a_suite_that_turns_warnings_into_errors_is_explained() {
+    for version in ["9.0", "9.1", "9.2"] {
+        let Some(mut project) = project(&[
+            ("pytest.ini", "[pytest]\nfilterwarnings = error\n"),
+            (
+                "test_a.py",
+                "import pytest, state\nassert pytest.__version__.startswith(state.version)\n\
+                 def test_a(): state.dirty.add(1)\ndef test_n(): pass\n",
+            ),
+            (
+                "test_z.py",
+                "import state\ndef test_z(): assert not state.dirty\n",
+            ),
+        ]) else {
+            return;
+        };
+        project.write(
+            "state.py",
+            &format!("dirty = set()\nversion = '{version}.'\n"),
+        );
+        // The installed pytest is the last of these.
+        let older = installed("python")
+            .unwrap()
+            .join(format!("pytest-{version}"));
+        project.set("PYTHONPATH", older.display().to_string());
+        project.set("PYTEST_ADDOPTS", "");
+        project.set("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1");
+        let found = project.find(&["python", "-m", "pytest"]);
+        assert_eq!(
+            found.lines(),
+            ["test_z.py::test_z failed: caused, test_a.py::test_a"],
+            "{version}"
+        );
+        assert!(!found.run.stderr.contains("Warning"), "{:?}", found.run);
+    }
+}
+
+#[test]
 fn finds_two_polluters_that_only_work_together() {
     let Some(project) = project(&[
         (

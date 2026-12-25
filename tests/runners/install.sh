@@ -31,6 +31,10 @@ runner() {
 python() {
   python3 -m venv "$place/python"
   "$place/python/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: --requirement python/requirements.txt
+  for version in 9.0 9.1; do
+    "$place/python/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: --no-deps \
+      --target "$place/python/pytest-$version" --requirement "python/pytest-$version.txt"
+  done
 }
 
 js() {
@@ -61,7 +65,7 @@ nextest() {
   tar -xzf "$place/nextest/archive" -C "$place/nextest"
 }
 
-runner python python3 python/requirements.txt
+runner python python3 python/*.txt
 runner js npm js/package-lock.json
 runner php composer php/composer.lock
 runner ruby gem
