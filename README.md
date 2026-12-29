@@ -58,22 +58,7 @@ A hang and a crash of the runner are explained like a failure. When the runner f
 
 ### When the failure is not certain
 
-A plain bisection trusts every run. When a failure shows in some runs only, it ends without an answer or at a wrong test. Here every step weighs all runs so far, and a test is named when fresh runs with it and without it differ by more than chance explains. On 5000 invented suites of 1000 tests of each kind, next to a plain bisection, written after the steps of detect-test-pollution:
-
-| Suite | Right | Wrong test named | No answer | Runs | Plain: right | Plain: wrong test | Plain: runs |
-|---|---|---|---|---|---|---|---|
-| One polluter, always | 100 % | 0 % | 0 % | 19 | 100 % | 0 % | 13 |
-| One, shows in 60 % of the runs | 97.2 % | 0.1 % | 2.7 % | 76 | 4.2 % | 0 % | 9 |
-| Two that only work together | 100 % | 0 % | 0 % | 43 | 0 % | 0 % | 13 |
-| Two together, 60 % | 83.6 % | 0.04 % | 16.3 % | 147 | 0 % | 0 % | 9 |
-| Any test of one file | 100 % | 0 % | 0 % | 21 | 0 % | 100 % * | 13 |
-| A cleaner in between | 100 % | 0 % | 0 % | 19 | 100 % | 0 % | 13 |
-| Random, fails in 20 % | 90.3 % | 0.6 % | 9.1 % | 63 | 0 % | 3.7 % | 4 |
-| Random, fails in 50 % | 85.2 % | 0.5 % | 14.1 % | 21 | 0 % | 12.8 % | 4 |
-
-\* It names one test of that file, which does show the failure, but not that the file is the cause.
-
-Right is the cause, or that the test fails at random. "No answer" also counts a random test that failed alone three times in a row and is reported as failing alone too. One certain polluter takes 6 runs more than a bisection and 1150 instead of 2012 executed tests, because the whole suite is not run a second time. `cargo bench --bench search` measures this.
+A plain bisection trusts every run. When a failure shows in some runs only, it ends without an answer or at a wrong test. Here every step weighs all runs so far, and a test is named when fresh runs with it and without it differ by more than chance explains. A failure that shows in some runs only therefore takes more runs, and the answer can be that no test is certain. A test that fails at random can be reported as failing alone.
 
 ### Runners
 
